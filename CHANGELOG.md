@@ -1,3 +1,17 @@
+## :tada: 3.2.1 (2026-12-02)
+
+
+### :bug: Bug Fixes
+
+* **core:** keep full plugin name when removing version ([#208](https://github.com/PicGo/PicGo-Core/issues/208)) ([e266d49](https://github.com/PicGo/PicGo-Core/commit/e266d49)), closes [#206](https://github.com/PicGo/PicGo-Core/issues/206)
+
+
+### :package: Chore
+
+* **ci:** auto assign new issues and PRs to maintainer ([#207](https://github.com/PicGo/PicGo-Core/issues/207)) ([3954661](https://github.com/PicGo/PicGo-Core/commit/3954661))
+
+
+
 # :tada: 3.2.0 (2026-10-19)
 
 
