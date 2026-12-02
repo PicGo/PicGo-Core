@@ -322,26 +322,20 @@ export const handleUnixStylePath = (pathStr: string): string => {
  * remove plugin version when register plugin name
  * 1. picgo-plugin-xxx@1.0.0 -> picgo-plugin-xxx
  * 2. @xxx/picgo-plugin-xxx@1.0.0 -> @xxx/picgo-plugin-xxx
+ * 3. picgo-plugin-xxx-yyy@latest -> picgo-plugin-xxx-yyy
+ * 4. @xxx/picgo-plugin-xxx-yyy -> @xxx/picgo-plugin-xxx-yyy
  * @param nameOrPath
  * @param scope
  */
 export const removePluginVersion = (nameOrPath: string, scope: boolean = false): string => {
-  if (!nameOrPath.includes('@')) {
+  // a scoped name starts with `@scope/`, so its version separator can only appear after the first `/`
+  const isScoped = scope || nameOrPath.startsWith('@')
+  const nameStart = isScoped ? nameOrPath.indexOf('/') + 1 : 0
+  const versionIndex = nameOrPath.indexOf('@', nameStart)
+  if (versionIndex <= nameStart) {
     return nameOrPath
-  } else {
-    let reg = /(.+\/)?(picgo-plugin-\w+)(@.+)*/
-    // if is a scope pkg
-    if (scope) {
-      reg = /(.+\/)?(^@[^/]+\/picgo-plugin-\w+)(@.+)*/
-    }
-    const matchArr = nameOrPath.match(reg)
-    if (!matchArr) {
-      console.warn('can not remove plugin version')
-      return nameOrPath
-    } else {
-      return matchArr[2]
-    }
   }
+  return nameOrPath.slice(0, versionIndex)
 }
 
 /**
