@@ -271,6 +271,26 @@ describe('MultipartUploadService — public API (abort / listPending / removePen
 })
 
 describe('runMultipartUpload — happy path', () => {
+  it('finishes a private multipart upload without issuing a public URL', async () => {
+    const { ctx, request } = await createCtx()
+    const buffer = makeBuffer(12 * 1024 * 1024)
+    const { success: _success, url: _url, ...grant } = buildInitiateSuccess(buffer.length)
+    request.mockImplementation(async (options: AxiosRequestConfig) => {
+      const url = String(options.url)
+      if (url.endsWith('/api/upload/private/multipart/initiate')) return { success: true, data: grant }
+      if (url.endsWith('/api/upload/multipart/complete')) return { success: true }
+      if (url.endsWith('/api/upload/private/complete')) {
+        return { success: true, data: { publicId: grant.publicId, previewUrl: '/api/media/pub-1/preview' } }
+      }
+      if (url.startsWith('https://r2.test')) return successfulPartPut(1)
+      throw new Error(`Unexpected request: ${url}`)
+    })
+    await expect(runMultipartUpload(ctx, { fileName: 'private.mp4', buffer }, true)).resolves.toEqual({
+      publicId: grant.publicId, imgUrl: '/api/media/pub-1/preview'
+    })
+    expect(request.mock.calls.filter(([options]) => String(options.url).startsWith('https://r2.test'))).toHaveLength(2)
+  })
+
   it('uploads a 12MB buffer as 2 parts and finalizes via album-items/complete', async () => {
     const { ctx, request } = await createCtx()
     const events = collectProgressEvents(ctx)

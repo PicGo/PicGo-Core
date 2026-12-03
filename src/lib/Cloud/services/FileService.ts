@@ -2,19 +2,23 @@ import axios from 'axios'
 import mime from 'mime-types'
 import type { IImgInfo, IPicGo, IReqOptions } from '../../../types'
 import type { ILocalesKey } from '../../../i18n/zh-CN'
-import { AuthRequestClient, createCloudServiceError, getCloudErrorMessage, getCloudErrorStatus } from '../Request'
+import { AuthRequestClient, createCloudServiceError, getCloudErrorMessage, getCloudErrorStatus, resolveUploadTarget } from '../Request'
 import { MULTIPART_THRESHOLD_BYTES } from '../../../utils/static'
 import { runMultipartUpload } from './multipart/MultipartUploadService'
 import { uploadWithProgress } from '../../../utils/uploadWithProgress'
 
-interface IPresignResponse {
-  success: boolean
+interface IPresignGrant {
   objectKey?: string
   publicId?: string
   uploadUrl?: string
   url?: string
   method?: string
   headers?: Record<string, string>
+}
+
+interface IPresignResponse extends IPresignGrant {
+  success: boolean
+  data?: IPresignGrant
   message?: string
 }
 
@@ -85,7 +89,7 @@ export class FileService {
     }
 
     const presignTime = Date.now()
-    const presign = await this.callAuthenticatedStep(async () => {
+    const response = await this.callAuthenticatedStep(async () => {
       return await this.client.request<IPresignResponse>({
         method: 'POST',
         url: privateUpload ? '/api/upload/private/presign' : '/api/upload/presign',
@@ -99,9 +103,10 @@ export class FileService {
 
     this.ctx.log.debug('Presign duration', Date.now() - presignTime, 'ms')
 
-    if (!presign.success || !presign.objectKey || !presign.publicId || !presign.uploadUrl) {
+    const presign = privateUpload ? response.data : response
+    if (!response.success || !presign?.objectKey || !presign.publicId || !presign.uploadUrl) {
       throw new Error(
-        presign.message ||
+        response.message ||
         this.ctx.i18n.translate<ILocalesKey>('PICGO_CLOUD_UPLOAD_INVALID_PRESIGN_RESPONSE')
       )
     }
@@ -110,9 +115,8 @@ export class FileService {
     const uploadStartTime = Date.now()
     await uploadWithProgress<void>(this.ctx, {
       method: 'PUT',
-      url: presign.uploadUrl,
+      ...resolveUploadTarget(presign.uploadUrl, uploadHeaders, token),
       data: image,
-      headers: uploadHeaders,
       resolveWithFullResponse: true
     } as IReqOptions<Buffer>, {
       fileName,

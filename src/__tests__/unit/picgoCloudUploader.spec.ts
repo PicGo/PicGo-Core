@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IPicGo } from '../../types'
 import { AuthRequestClient } from '../../lib/Cloud/Request'
+import { FileService } from '../../lib/Cloud/services/FileService'
 import { registerPicGoCloudUploader } from '../../plugins/uploader/picgoCloud'
 import { IBuildInEvent } from '../../utils/enum'
 import { PICGO_CLOUD, PICGO_CLOUD_IMPORT_LOG_FILE } from '../../utils/static'
@@ -229,6 +230,23 @@ describe('AuthRequestClient', () => {
 })
 
 describe('picgoCloud uploader', () => {
+  it('uses a nested private grant and never sends the bearer token with the signed PUT', async () => {
+    const { ctx, request } = createCtx()
+    const publicId = 'private-asset'
+    const uploadUrl = 'https://r2.test/signed'
+    request.mockResolvedValueOnce({
+      success: true,
+      data: { publicId, objectKey: 'u/owner/incoming/private.png', uploadUrl, headers: { 'Content-Type': 'image/png' } }
+    }).mockResolvedValueOnce({ status: 200 }).mockResolvedValueOnce({
+      success: true, data: { publicId, previewUrl: `/api/media/${publicId}/preview` }
+    })
+    await expect(new FileService(ctx).uploadPrivate({ fileName: 'private.png', buffer: Buffer.from('sample') })).resolves.toBe(publicId)
+    expect(request.mock.calls.map(([options]) => new URL(options.url).pathname)).toEqual([
+      '/api/upload/private/presign', '/signed', '/api/upload/private/complete'
+    ])
+    expect(request.mock.calls[1][0].headers.Authorization).toBeUndefined()
+  })
+
   it('registers built-in uploader with fixed name and empty config schema', () => {
     const { ctx, uploaderRegister, afterFinishRegister, on } = createCtx()
 

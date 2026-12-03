@@ -20,7 +20,8 @@ import {
   createCloudServiceError,
   getCloudErrorCode,
   getCloudErrorMessage,
-  getCloudErrorStatus
+  getCloudErrorStatus,
+  resolveUploadTarget
 } from '../../Request'
 import { MultipartStorage } from './MultipartStorage'
 
@@ -34,8 +35,7 @@ const CONCURRENCY = 3
 /** Exponential backoff for transient part failures: sleep 1s / 2s / 4s before retries 1/2/3, then surface. */
 const BACKOFF_DELAYS_MS = [1000, 2000, 4000]
 
-interface InitiateResponse {
-  success?: boolean
+interface MultipartGrant {
   uploadId?: string
   objectKey?: string
   publicId?: string
@@ -43,6 +43,11 @@ interface InitiateResponse {
   partSize?: number
   partCount?: number
   parts?: MultipartPartInfo[]
+}
+
+interface InitiateResponse extends MultipartGrant {
+  success?: boolean
+  data?: MultipartGrant
   message?: string
 }
 
@@ -357,7 +362,7 @@ const initiate = async (
   privateUpload: boolean
 ): Promise<{ session: MultipartSession; partUrls: Map<number, MultipartPartInfo> }> => {
   try {
-    const resp = await authClient.request<InitiateResponse>({
+    const response = await authClient.request<InitiateResponse>({
       method: 'POST',
       url: privateUpload ? '/api/upload/private/multipart/initiate' : '/api/upload/multipart/initiate',
       data: {
@@ -367,8 +372,9 @@ const initiate = async (
       }
     }, token)
 
-    if (!resp.success || !resp.uploadId || !resp.objectKey || !resp.publicId || (!privateUpload && !resp.url) || !resp.partSize || !resp.partCount || !resp.parts) {
-      throw new Error(resp.message || ctx.i18n.translate<ILocalesKey>('PICGO_CLOUD_UPLOAD_INVALID_INITIATE_RESPONSE'))
+    const resp = privateUpload ? response.data : response
+    if (!response.success || !resp?.uploadId || !resp.objectKey || !resp.publicId || (!privateUpload && !resp.url) || !resp.partSize || !resp.partCount || !resp.parts) {
+      throw new Error(response.message || ctx.i18n.translate<ILocalesKey>('PICGO_CLOUD_UPLOAD_INVALID_INITIATE_RESPONSE'))
     }
 
     const session: MultipartSession = {
@@ -464,7 +470,7 @@ const refreshAllUrls = async (
 const runPartWorkers = async (input: PartUploadInput): Promise<Map<number, MultipartCompletedPart>> => {
   const {
     state, userId, fingerprint, buffer, partUrls, completed,
-    diagLogger, internalAbort, ctx, resumed
+    diagLogger, internalAbort, ctx, resumed, token
   } = input
 
   const completedNumbers = new Set(completed.keys())
@@ -507,7 +513,7 @@ const runPartWorkers = async (input: PartUploadInput): Promise<Map<number, Multi
       const info = partUrls.get(partNumber)
       if (!info) throw new Error(`missing presign for part ${partNumber}`)
       try {
-        const etag = await putPart(ctx, info, slice, partNumber)
+        const etag = await putPart(ctx, info, slice, partNumber, token)
         const part: MultipartCompletedPart = { partNumber, etag }
         completed.set(partNumber, part)
         completedNumbers.add(partNumber)
@@ -599,14 +605,14 @@ const putPart = async (
   ctx: IPicGo,
   info: MultipartPartInfo,
   body: Buffer,
-  partNumber: number
+  partNumber: number,
+  token: string
 ): Promise<string> => {
   try {
     const config: AxiosRequestConfig = {
       method: info.method,
-      url: info.url,
+      ...resolveUploadTarget(info.url, info.headers ?? {}, token),
       data: body,
-      headers: info.headers ?? {},
       resolveWithFullResponse: true,
       maxContentLength: Infinity,
       maxBodyLength: Infinity
