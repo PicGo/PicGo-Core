@@ -2,77 +2,140 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Command } from 'commander'
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { registerCloudPageCommand } from '../../plugins/commander/cloud/page'
 import type { IPicGo } from '../../types'
 
+type RequestInput = { url: string; method: string; data?: Record<string, unknown> }
+
+const request = vi.fn<(input: RequestInput) => Promise<unknown>>()
+const errors = vi.fn()
+let directory: string
+let source: string
+let previousExitCode: typeof process.exitCode
+
+beforeEach(async () => {
+  previousExitCode = process.exitCode
+  directory = await mkdtemp(join(tmpdir(), 'picgo-page-cli-'))
+  source = join(directory, 'page.md')
+  await writeFile(source, '# Release notes')
+  vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  request.mockReset()
+  errors.mockReset()
+})
+
+afterEach(async () => {
+  process.exitCode = previousExitCode
+  vi.restoreAllMocks()
+  await rm(directory, { recursive: true, force: true })
+})
+
+async function run (action: string, ...options: string[]) {
+  const ctx = {
+    request,
+    baseDir: directory,
+    getConfig: () => 'token',
+    log: { error: errors },
+    i18n: { translate: (key: string) => key }
+  } as unknown as IPicGo
+  const program = new Command()
+  registerCloudPageCommand(ctx, program.command('cloud'))
+  await program.parseAsync(['node', 'picgo', 'cloud', 'page', action, source, ...options])
+}
+
 it('retries a confirmed publication with the same operation key and keeps account bindings separate', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'picgo-page-cli-'))
-  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
-  const previousExitCode = process.exitCode
-  try {
-    const source = join(directory, 'page.md')
-    await writeFile(source, '# Release notes')
-    const publicationKeys: string[] = []
-    let userId = 'account-one'
-    let pageId = ''
-    const request = vi.fn(async (input: { url: string; method: string; data?: Record<string, unknown> }) => {
-      const path = new URL(input.url).pathname
-      if (path === '/api/profile/me') return { success: true, user: { id: userId } }
-      if (path === '/api/pages' && input.method === 'POST') {
-        pageId = String(input.data?.id)
-        return { success: true, data: { id: pageId, draftVersion: 0, draft: { title: '', markdown: '', coverPath: null, assets: [] } } }
-      }
-      if (path === `/api/pages/${pageId}/draft`) {
-        expect(input.data?.draftVersion).toBe(0)
-        return { success: true, data: { id: pageId, draftVersion: 1, online: false, publicationVersion: 0, publicUrl: null } }
-      }
-      if (path === `/api/pages/${pageId}/preflight`) {
-        return { success: true, data: { draftVersion: 1, publicationVersion: 0, confirmation: 'receipt', privateAssets: [] } }
-      }
-      if (path === `/api/pages/${pageId}/publish`) {
-        publicationKeys.push(String(input.data?.key))
-        expect(input.data).toMatchObject({ draftVersion: 1, publicationVersion: 0, confirmation: 'receipt' })
-        if (publicationKeys.length === 1) throw new Error('connection dropped after sending publish')
-        return { success: true, data: { id: pageId, online: true, publicUrl: 'https://pages.example.test/p/00000001/' + pageId, publicationVersion: 1 } }
-      }
-      throw new Error(`Unexpected request: ${input.method} ${path}`)
-    })
-    const errors = vi.fn()
-    const ctx = {
-      request,
-      baseDir: directory,
-      getConfig: () => 'token',
-      log: { error: errors },
-      i18n: { translate: (key: string) => key }
-    } as unknown as IPicGo
-    const run = async (...args: string[]) => {
-      const program = new Command()
-      registerCloudPageCommand(ctx, program.command('cloud'))
-      await program.parseAsync(['node', 'picgo', 'cloud', 'page', ...args])
+  const publicationKeys: string[] = []
+  let userId = 'account-one'
+  let pageId = ''
+  request.mockImplementation(async (input) => {
+    const path = new URL(input.url).pathname
+    if (path === '/api/profile/me') return { success: true, user: { id: userId } }
+    if (path === '/api/pages' && input.method === 'POST') {
+      pageId = String(input.data?.id)
+      return { success: true, data: { id: pageId, draftVersion: 0, draft: { title: '', markdown: '', coverPath: null, assets: [] } } }
     }
+    if (path === `/api/pages/${pageId}/draft`) {
+      expect(input.data?.draftVersion).toBe(0)
+      return { success: true, data: { id: pageId, draftVersion: 1, online: false, publicationVersion: 0, publicUrl: null } }
+    }
+    if (path === `/api/pages/${pageId}/preflight`) {
+      return { success: true, data: { draftVersion: 1, publicationVersion: 0, confirmation: 'receipt', privateAssets: [] } }
+    }
+    if (path === `/api/pages/${pageId}/publish`) {
+      publicationKeys.push(String(input.data?.key))
+      expect(input.data).toMatchObject({ draftVersion: 1, publicationVersion: 0, confirmation: 'receipt' })
+      if (publicationKeys.length === 1) throw new Error('connection dropped after sending publish')
+      return { success: true, data: { id: pageId, online: true, publicUrl: 'https://pages.example.test/p/00000001/' + pageId, publicationVersion: 1 } }
+    }
+    throw new Error(`Unexpected request: ${input.method} ${path}`)
+  })
 
-    await run('save', source)
-    await run('preflight', source)
-    expect(errors).not.toHaveBeenCalled()
-    await run('publish', source)
-    expect(publicationKeys).toEqual([])
-    expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_CONFIRM'))
+  await run('save')
+  await run('preflight')
+  expect(errors).not.toHaveBeenCalled()
+  await run('publish', '--confirm')
+  expect(publicationKeys).toHaveLength(1)
+  expect(errors).toHaveBeenLastCalledWith(new Error('connection dropped after sending publish'))
+  await run('publish', '--confirm')
+  expect(publicationKeys).toEqual([publicationKeys[0], publicationKeys[0]])
+  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ id: pageId, online: true })
 
-    await run('publish', source, '--confirm')
-    expect(publicationKeys).toHaveLength(1)
-    expect(errors).toHaveBeenLastCalledWith(new Error('connection dropped after sending publish'))
-    await run('publish', source, '--confirm')
-    expect(publicationKeys).toEqual([publicationKeys[0], publicationKeys[0]])
-    expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({ id: pageId, online: true })
+  userId = 'account-two'
+  await run('status')
+  expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_MISSING'))
+  expect(publicationKeys).toHaveLength(2)
+})
 
-    userId = 'account-two'
-    await run('status', source)
-    expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_MISSING'))
-    expect(publicationKeys).toHaveLength(2)
-  } finally {
-    process.exitCode = previousExitCode
-    log.mockRestore()
-    await rm(directory, { recursive: true, force: true })
-  }
+it('requires a current preflight and explicit confirmation for a text-only page and its withdrawal', async () => {
+  let pageId = ''
+  let draftVersion = 0
+  let markdown = ''
+  const publish = vi.fn()
+  const withdraw = vi.fn()
+  request.mockImplementation(async ({ method, url, data }) => {
+    const path = new URL(url).pathname
+    if (path === '/api/profile/me') return { success: true, user: { id: 'author' } }
+    if (method === 'POST' && path === '/api/pages') pageId = String(data?.id)
+    const pagePath = '/api/pages/' + pageId
+    if (method === 'PUT' && path === pagePath + '/draft') {
+      expect(data?.draftVersion).toBe(draftVersion)
+      markdown = String(data?.markdown)
+      draftVersion++
+    } else if (path === pagePath + '/preflight') {
+      return { success: true, data: { draftVersion, publicationVersion: 0, confirmation: null, privateAssets: [] } }
+    } else if (path === pagePath + '/publish') {
+      publish(data)
+    } else if (path === pagePath + '/withdraw') {
+      withdraw(data)
+    } else if (path !== '/api/pages' && path !== pagePath) {
+      throw new Error(`Unexpected request: ${method} ${path}`)
+    }
+    const draft = { title: markdown.replace(/^# /, ''), markdown, coverPath: null, assets: [] }
+    const online = publish.mock.calls.length > 0 && withdraw.mock.calls.length === 0
+    return { success: true, data: { id: pageId, draft, draftVersion, online, publicationVersion: publish.mock.calls.length } }
+  })
+
+  await run('save')
+  await run('publish', '--confirm')
+  expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_PREFLIGHT'))
+  await run('preflight')
+  await run('publish')
+  expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_CONFIRM'))
+  expect(publish).not.toHaveBeenCalled()
+
+  await writeFile(source, '# Revised release notes')
+  await run('save')
+  expect(draftVersion).toBe(2)
+  await run('publish', '--confirm')
+  expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_PREFLIGHT'))
+  expect(publish).not.toHaveBeenCalled()
+
+  await run('preflight')
+  await run('publish', '--confirm')
+  expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ draftVersion: 2, confirmation: null }))
+  await run('withdraw')
+  expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_CONFIRM'))
+  expect(withdraw).not.toHaveBeenCalled()
+  await run('withdraw', '--confirm')
+  expect(withdraw).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ publicationVersion: 1 }))
 })
