@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readPageProject, writePagePreview } from '../../plugins/commander/cloud/page/project'
-import { createPageBinding, withPageBinding } from '../../plugins/commander/cloud/page/state'
+import { createPageBinding, hash, withPageBinding } from '../../plugins/commander/cloud/page/state'
 
 describe('Page projects', () => {
   let directory: string
@@ -28,6 +29,9 @@ describe('Page projects', () => {
     const preview = await writePagePreview(project)
     const html = await readFile(preview, 'utf8')
     expect(html).toContain('更新')
+    expect(html.match(/<h1>/g)).toHaveLength(1)
+    expect(html.match(/<img /g)).toHaveLength(1)
+    expect(html).toContain('<meta property="og:image" content="./cover.png">')
     expect(html).toContain('<video src="./demo.mp4"')
     expect(html).not.toContain('<script>')
     expect(await writePagePreview(project)).toBe(preview)
@@ -44,6 +48,19 @@ describe('Page projects', () => {
     expect(await readFile(join(directory, '.picgo-page-preview.html'), 'utf8')).toBe('user document')
   })
 
+  it.skipIf(process.platform !== 'win32')('accepts Windows cover paths without allowing traversal', async () => {
+    const source = join(directory, 'update.md')
+    await writeFile(source, '# Update')
+    await mkdir(join(directory, 'media'))
+    await writeFile(join(directory, 'media', 'cover.png'), 'image fixture')
+
+    const project = await readPageProject(source, { cover: '.\\media\\cover.png' })
+    expect(project.coverPath).toBe('media/cover.png')
+    expect(project.files.map(({ path }) => path)).toEqual(['media/cover.png'])
+    await expect(readPageProject(source, { cover: '..\\outside.png' })).rejects.toMatchObject({ issue: 'asset' })
+    await expect(readPageProject(source, { cover: join(directory, 'media', 'cover.png') })).rejects.toMatchObject({ issue: 'asset' })
+  })
+
   it('persists operation keys across runs and scopes project bindings to the current account', async () => {
     const source = join(directory, 'update.md')
     const binding = createPageBinding()
@@ -55,5 +72,22 @@ describe('Page projects', () => {
     })
     expect(await withPageBinding(directory, 'one', source, async (state) => state)).toEqual(binding)
     expect(await withPageBinding(directory, 'two', source, async (state) => state)).toBeNull()
+  })
+
+  it('cleans up an exited process claim without allowing simultaneous writers', async () => {
+    const source = join(directory, 'update.md')
+    const lockDirectory = join(directory, 'cloud-pages', hash(JSON.stringify(['one', source])) + '.json.locks')
+    const deadPid = execFileSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }).trim()
+    await mkdir(lockDirectory, { recursive: true })
+    await writeFile(join(lockDirectory, `${deadPid}-00000000-0000-4000-8000-000000000000.lock`), '')
+
+    await withPageBinding(directory, 'one', source, async () => {
+      const contenders = await Promise.allSettled([
+        withPageBinding(directory, 'one', source, async () => null),
+        withPageBinding(directory, 'one', source, async () => null)
+      ])
+      for (const contender of contenders) expect(contender).toMatchObject({ status: 'rejected', reason: { issue: 'locked' } })
+    })
+    expect(await readdir(lockDirectory)).toEqual([])
   })
 })

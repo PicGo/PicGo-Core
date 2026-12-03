@@ -1,7 +1,7 @@
 import { open, realpath, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
-import { compilePageMarkdown, escapePageHtml, getPageAssetReferences, MAX_PAGE_HTML_BYTES, MAX_PAGE_MARKDOWN_BYTES, renderPageMarkdown } from './renderer.mjs'
+import { compilePageMarkdown, escapePageHtml, getPageAssetReferences, MAX_PAGE_HTML_BYTES, MAX_PAGE_MARKDOWN_BYTES, renderPageMarkdown, startsWithPageTitle } from './renderer.mjs'
 
 interface PageProjectFile {
   path: string
@@ -72,7 +72,7 @@ const readPageProject = async (input: string, options: { title?: string; cover?:
   const content = compilePageMarkdown(markdown)
   const title = (options.title?.trim() || markdown.match(/^#\s+([^\r\n]+)/m)?.[1]?.trim() || '').slice(0, 240)
   const references = getPageAssetReferences(content)
-  const coverPath = options.cover ? options.cover.replace(/^\.\//, '') : null
+  const coverPath = options.cover ? options.cover.split(sep).join('/').replace(/^\.\//, '') : null
   if (coverPath && !references.some(({ path }) => path === coverPath)) references.push({ path: coverPath, kind: 'image' })
   if (references.length > 50) throw new PageProjectError('limit', input)
   const files = await Promise.all(references.map(async ({ path }) => {
@@ -89,7 +89,9 @@ const writePagePreview = async (project: PageProject): Promise<string> => {
   const policy = "default-src 'none'; img-src file:; media-src file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
   const title = escapePageHtml(project.title)
   const cover = project.coverPath && hrefs.get(project.coverPath)
-  const start = `${marker}\n<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>${title}</title><style>body{font:1rem/1.6 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem}img,video,audio{display:block;max-width:100%;margin:1rem 0}pre,table{overflow:auto;display:block}</style></head><body>${title ? `<h1>${title}</h1>` : ''}${cover ? `<img src="${escapePageHtml(cover)}" alt="">` : ''}`
+  const coverMeta = cover ? `<meta property="og:image" content="${escapePageHtml(cover)}">` : ''
+  const heading = title && !startsWithPageTitle(project.content, project.title) ? `<h1>${title}</h1>` : ''
+  const start = `${marker}\n<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>${title}</title>${coverMeta}<style>body{font:1rem/1.6 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem}img,video,audio{display:block;max-width:100%;margin:1rem 0}pre,table{overflow:auto;display:block}</style></head><body>${heading}`
   const end = '</body></html>\n'
   const html = start + renderPageMarkdown(project.content, ({ path }) => hrefs.get(path) ?? null, {
     maxBytes: MAX_PAGE_HTML_BYTES - Buffer.byteLength(start) - Buffer.byteLength(end)

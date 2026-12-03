@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, rm } from 'node:fs/promises'
+import { mkdir, open, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
 
@@ -64,15 +64,40 @@ const readBinding = async (file: string): Promise<PageBinding | null> => {
 }
 
 const lockBinding = async (file: string) => {
-  const path = file + '.lock'
+  const directory = file + '.locks'
+  await mkdir(directory, { recursive: true, mode: 0o700 })
+  const name = `${process.pid}-${randomUUID()}.lock`
+  const path = join(directory, name)
+  const unlock = async () => { await rm(path, { force: true }) }
+
+  // Publish our claim before inspecting other claims. A later contender must
+  // see our claim even if we have already finished scanning the directory.
+  const handle = await open(path, 'wx', 0o600)
   try {
-    const lock = await open(path, 'wx', 0o600)
-    try { await lock.writeFile(String(process.pid)) } finally { await lock.close() }
+    await handle.close()
+    for (const entry of await readdir(directory)) {
+      if (entry === name) continue
+      const pid = /^([1-9]\d*)-[0-9a-f-]{36}\.lock$/.exec(entry)?.[1]
+      if (!pid) continue
+      const other = join(directory, entry)
+      try {
+        process.kill(Number(pid), 0)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
+          // Each claim has a unique name, so removing a dead process's claim
+          // cannot remove a new process's claim, even if its PID was reused.
+          await rm(other, { force: true })
+          continue
+        }
+        if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error
+      }
+      throw new PageBindingError('locked', other)
+    }
+    return unlock
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    throw new PageBindingError('locked', path)
+    await unlock()
+    throw error
   }
-  return async () => { await rm(path, { force: true }) }
 }
 
 const withPageBinding = async <T>(
