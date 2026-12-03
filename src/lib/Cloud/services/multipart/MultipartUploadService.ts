@@ -1,4 +1,4 @@
-import axios, { AxiosRequestConfig } from 'axios'
+import axios from 'axios'
 import { createHash } from 'node:crypto'
 import mime from 'mime-types'
 import type { FileUploadResult } from '../FileService'
@@ -609,15 +609,15 @@ const putPart = async (
   token: string
 ): Promise<string> => {
   try {
-    const config: AxiosRequestConfig = {
+    const config: IReqOptions<Buffer> = {
       method: info.method,
       ...resolveUploadTarget(info.url, info.headers ?? {}, token),
       data: body,
       resolveWithFullResponse: true,
       maxContentLength: Infinity,
       maxBodyLength: Infinity
-    } as AxiosRequestConfig
-    const response = await ctx.request<{ headers: Record<string, string> }, IReqOptions<Buffer>>(config as unknown as IReqOptions<Buffer>)
+    }
+    const response = await ctx.request<{ headers: Record<string, string> }, IReqOptions<Buffer>>(config)
     const headers = response.headers ?? {}
     const etag = headers.etag ?? headers.ETag ?? (headers as Record<string, string>).Etag
     if (!etag) {

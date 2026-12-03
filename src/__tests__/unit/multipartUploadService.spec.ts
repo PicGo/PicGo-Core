@@ -274,7 +274,8 @@ describe('runMultipartUpload — happy path', () => {
   it('finishes a private multipart upload without issuing a public URL', async () => {
     const { ctx, request } = await createCtx()
     const buffer = makeBuffer(12 * 1024 * 1024)
-    const { success: _success, url: _url, ...grant } = buildInitiateSuccess(buffer.length)
+    const { uploadId, objectKey, publicId, partSize, partCount, parts } = buildInitiateSuccess(buffer.length)
+    const grant = { uploadId, objectKey, publicId, partSize, partCount, parts }
     request.mockImplementation(async (options: AxiosRequestConfig) => {
       const url = String(options.url)
       if (url.endsWith('/api/upload/private/multipart/initiate')) return { success: true, data: grant }

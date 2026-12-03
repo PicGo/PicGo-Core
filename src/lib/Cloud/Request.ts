@@ -117,7 +117,9 @@ const createCloudServiceError = (message: string, cause?: unknown): ICloudServic
 
 // The local Worker signs same-origin proxy paths. Hosted R2 grants already
 // carry their own authorization and must never receive the PicGo bearer token.
-const resolveUploadTarget = (url: string, headers: Record<string, string>, token: string) => {
+const resolveUploadTarget = (
+  url: string, headers: Record<string, string>, token: string
+): { url: string; headers: Record<string, string>; maxRedirects?: number } => {
   const proxyPath = url.startsWith('/api/upload/put/') || url.startsWith('/api/upload/multipart-local/')
   if (proxyPath) {
     const base = new URL(API_BASE_URL)
