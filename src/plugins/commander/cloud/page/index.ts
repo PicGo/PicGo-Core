@@ -35,7 +35,7 @@ type SaveOptions = {
 function publicStatus (page: PageDetail) {
   return {
     id: page.id, online: page.online, publicUrl: page.publicUrl,
-    draftVersion: page.draftVersion, publicationVersion: page.publicationVersion
+    draftTitle: page.draft.title, draftVersion: page.draftVersion, publicationVersion: page.publicationVersion
   }
 }
 

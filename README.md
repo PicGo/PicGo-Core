@@ -97,7 +97,7 @@ picgo cloud page preflight ./update.md
 picgo cloud page publish ./update.md --confirm
 ```
 
-Use `publish --confirm` after reviewing the disclosure list from `preflight`. Run `status` with the same file to get the bound Page link. To make changes, save the file and publish again at that link. Use `withdraw ./update.md --confirm` to take the Page offline.
+Use `publish --confirm` after reviewing the disclosure list from `preflight`. Run `status` with the same file to see the saved `draftTitle`, draft version and Page link. Publishing uses that saved draft even if the local Markdown has newer edits. To publish local changes, run `save` and `preflight` again. The Page keeps its link. Use `withdraw ./update.md --confirm` to take it offline.
 
 PicGo stores the project binding under its local configuration directory and scopes it to the Cloud account. A subsequent save checks the version last saved by this project. Use `--replace-cloud-draft` after reviewing separate Portal edits, or `--new-page` to start a separate Page.
 

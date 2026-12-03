@@ -56,7 +56,7 @@ it('retries a confirmed publication with the same operation key and keeps accoun
     }
     if (path === `/api/pages/${pageId}/draft`) {
       expect(input.data?.draftVersion).toBe(0)
-      return { success: true, data: { id: pageId, draftVersion: 1, online: false, publicationVersion: 0, publicUrl: null } }
+      return { success: true, data: { id: pageId, draft: input.data, draftVersion: 1, online: false, publicationVersion: 0, publicUrl: null } }
     }
     if (path === `/api/pages/${pageId}/preflight`) {
       return { success: true, data: { draftVersion: 1, publicationVersion: 0, confirmation: 'receipt', privateAssets: [] } }
@@ -130,6 +130,11 @@ it('requires a current preflight and explicit confirmation for a text-only page 
   expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_PREFLIGHT'))
   expect(publish).not.toHaveBeenCalled()
 
+  await writeFile(source, '# Unfinished local edits')
+  await run('status')
+  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({
+    draftTitle: 'Revised release notes', draftVersion: 2
+  })
   await run('preflight')
   await run('publish', '--confirm')
   expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ draftVersion: 2, confirmation: null }))
