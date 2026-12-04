@@ -61,6 +61,7 @@ export const KO: ILocales = {
   CLOUD_PAGE_LOCKED: '다른 페이지 명령이 이 잠금을 사용 중입니다: ${path}. 비정상적으로 닫혔다면 프로세스가 종료됐는지 확인한 뒤 잠금을 제거하세요.',
   CLOUD_PAGE_MISSING: '현재 계정으로 이 파일을 비공개 초안으로 먼저 저장해 주세요.',
   CLOUD_PAGE_CONFLICT: '클라우드 초안이 바뀌었습니다. Portal에서 확인한 뒤 --replace-cloud-draft를 사용하세요.',
+  CLOUD_PAGE_COUNT_LIMIT: 'PicGo Cloud 페이지 수 한도에 도달했습니다. 페이지를 삭제하거나 요금제를 업그레이드하세요. 로컬 파일은 그대로 사용할 수 있습니다.',
   CLOUD_PAGE_PREFLIGHT: '게시 전에 preflight를 실행하고 저장한 초안을 확인해 주세요.',
   CLOUD_PAGE_CONFIRM: '동작 내용을 확인한 뒤 --confirm으로 실행하세요.',
   CLOUD_PAGE_PENDING: '게시 또는 게시 취소 결과를 확인하려면 같은 명령을 다시 실행하세요.',

@@ -59,6 +59,7 @@ export const ZH_CN = {
   CLOUD_PAGE_LOCKED: '另一个页面命令持有此锁：${path}。若命令意外退出，请确认其进程已结束，再移除该锁。',
   CLOUD_PAGE_MISSING: '请先用当前账号将此文件保存为私有草稿。',
   CLOUD_PAGE_CONFLICT: '云端草稿已修改。请先在 Portal 检查差异，再使用 --replace-cloud-draft。',
+  CLOUD_PAGE_COUNT_LIMIT: '已达 PicGo Cloud 页面数量上限。删除一个页面或升级套餐后即可新建，本地文件已保留。',
   CLOUD_PAGE_PREFLIGHT: '请运行 preflight 并检查已保存的草稿，再发布。',
   CLOUD_PAGE_CONFIRM: '请检查操作内容，确认后使用 --confirm 执行。',
   CLOUD_PAGE_PENDING: '有发布或撤回正在等待结果。请重试相同命令查看结果。',

@@ -61,6 +61,7 @@ export const EN: ILocales = {
   CLOUD_PAGE_LOCKED: 'Another Page command owns this lock: ${path}. If it exited unexpectedly, verify its process has stopped before removing the lock.',
   CLOUD_PAGE_MISSING: 'Save this file as a private Cloud draft with the current account first.',
   CLOUD_PAGE_CONFLICT: 'The cloud draft changed. Review it in the Portal before using --replace-cloud-draft.',
+  CLOUD_PAGE_COUNT_LIMIT: 'Your PicGo Cloud account has reached its page limit. Delete a page or upgrade your plan to add another. Your local files are still available.',
   CLOUD_PAGE_PREFLIGHT: 'Run preflight and review the saved draft before publishing.',
   CLOUD_PAGE_CONFIRM: 'Review the requested action, then run it with --confirm.',
   CLOUD_PAGE_PENDING: 'A publication or withdrawal is pending. Retry the same action to learn its result.',

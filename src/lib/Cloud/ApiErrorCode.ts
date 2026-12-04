@@ -5,6 +5,7 @@ export enum ApiErrorCode {
   DuplicateId = 'DUPLICATE_ID',
   GraceRestricted = 'GRACE_RESTRICTED',
   ImportDisabled = 'IMPORT_DISABLED',
+  PageCountLimit = 'PAGE_COUNT_LIMIT',
   PlanIneligible = 'PLAN_INELIGIBLE',
   PlanRequired = 'PLAN_REQUIRED',
   QuotaExceeded = 'QUOTA_EXCEEDED'

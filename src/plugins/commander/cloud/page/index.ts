@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
 import { basename, isAbsolute, resolve } from 'node:path'
 import type { ILocalesKey } from '../../../../i18n/zh-CN'
+import { ApiErrorCode } from '../../../../lib/Cloud/ApiErrorCode'
 import { AuthRequestClient, getCloudErrorCode, getCloudErrorStatus } from '../../../../lib/Cloud/Request'
 import { FileService } from '../../../../lib/Cloud/services/FileService'
 import { API_BASE_URL } from '../../../../lib/utils'
@@ -63,7 +64,12 @@ async function savePage (
     server = await getPage<PageDetail>(api, 'GET', path)
   } else {
     await write(binding)
-    server = await getPage<PageDetail>(api, 'POST', '', { id: binding.pageId })
+    try {
+      server = await getPage<PageDetail>(api, 'POST', '', { id: binding.pageId })
+    } catch (error) {
+      if (existing && options.newPage && getCloudErrorCode(error) === ApiErrorCode.PageCountLimit) await write(existing)
+      throw error
+    }
     binding.created = true
     await write(binding)
   }
@@ -153,7 +159,8 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
         ? translate(projectKeys[error.issue], error.path)
         : error instanceof PageBindingError
           ? translate(bindingKeys[error.issue], error.path)
-          : code === 'PAGE_DRAFT_CONFLICT' ? translate('CLOUD_PAGE_CONFLICT') : fallback
+          : code === ApiErrorCode.PageCountLimit ? translate('CLOUD_PAGE_COUNT_LIMIT')
+            : code === 'PAGE_DRAFT_CONFLICT' ? translate('CLOUD_PAGE_CONFLICT') : fallback
       ctx.log.error(new Error(message))
       process.exitCode = 1
     }

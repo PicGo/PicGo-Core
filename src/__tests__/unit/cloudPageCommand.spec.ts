@@ -86,6 +86,40 @@ it('retries a confirmed publication with the same operation key and keeps accoun
   expect(publicationKeys).toHaveLength(2)
 })
 
+it('keeps the original page binding when a new page is rejected at the page limit', async () => {
+  const draft = { title: 'Release notes', markdown: '# Release notes', coverPath: null, assets: [] }
+  const created = { id: '', draftVersion: 0, publicationVersion: 0, online: false, publicUrl: null, draft }
+  let saved = false
+  request.mockImplementation(async ({ method, url, data }) => {
+    const path = new URL(url).pathname
+    if (path === '/api/profile/me') return { success: true, user: { id: 'author' } }
+    if (method === 'POST' && path === '/api/pages') {
+      if (saved) {
+        expect(data?.id).not.toBe(created.id)
+        throw { response: { status: 409, body: { code: 'PAGE_COUNT_LIMIT', message: 'Page limit reached' } } }
+      }
+      created.id = String(data?.id)
+      return { success: true, data: { ...created, draft: { ...draft, title: '', markdown: '' } } }
+    }
+    if (method === 'PUT' && path === `/api/pages/${created.id}/draft`) {
+      saved = true
+      return { success: true, data: { ...created, draftVersion: 1 } }
+    }
+    if (method === 'GET' && path === `/api/pages/${created.id}`) {
+      return { success: true, data: { ...created, draftVersion: 1 } }
+    }
+    throw new Error(`Unexpected request: ${method} ${path}`)
+  })
+
+  await run('save')
+  expect(errors).not.toHaveBeenCalled()
+  await run('save', '--new-page')
+  expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_COUNT_LIMIT'))
+  expect(process.exitCode).toBe(1)
+  await run('status')
+  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ id: created.id, draftVersion: 1 })
+})
+
 it('requires a current preflight and explicit confirmation for a text-only page and its withdrawal', async () => {
   let pageId = ''
   let draftVersion = 0
