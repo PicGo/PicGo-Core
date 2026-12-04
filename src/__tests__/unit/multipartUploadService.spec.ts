@@ -271,7 +271,7 @@ describe('MultipartUploadService — public API (abort / listPending / removePen
 })
 
 describe('runMultipartUpload — happy path', () => {
-  it('finishes a private multipart upload without issuing a public URL', async () => {
+  it.each([false, true])('finishes a private upload with a reclaimed temporary object: %s', async (reclaimed) => {
     const { ctx, request } = await createCtx()
     const buffer = makeBuffer(12 * 1024 * 1024)
     const { uploadId, objectKey, publicId, partSize, partCount, parts } = buildInitiateSuccess(buffer.length)
@@ -279,7 +279,12 @@ describe('runMultipartUpload — happy path', () => {
     request.mockImplementation(async (options: AxiosRequestConfig) => {
       const url = String(options.url)
       if (url.endsWith('/api/upload/private/multipart/initiate')) return { success: true, data: grant }
-      if (url.endsWith('/api/upload/multipart/complete')) return { success: true }
+      if (url.endsWith('/api/upload/multipart/complete')) {
+        if (reclaimed) throw Object.assign(new Error('expired'), {
+          response: { status: 404, body: { code: 'MULTIPART_UPLOAD_NOT_FOUND' } }
+        })
+        return { success: true }
+      }
       if (url.endsWith('/api/upload/private/complete')) {
         return { success: true, data: { publicId: grant.publicId, previewUrl: '/api/media/pub-1/preview' } }
       }

@@ -15,6 +15,7 @@ let source: string
 let previousExitCode: typeof process.exitCode
 
 beforeEach(async () => {
+  vi.spyOn(console, 'error').mockImplementation((value: string) => errors(new Error(JSON.parse(value).error.message)))
   previousExitCode = process.exitCode
   directory = await mkdtemp(join(tmpdir(), 'picgo-page-cli-'))
   source = join(directory, 'page.md')
@@ -54,6 +55,9 @@ it('retries a confirmed publication with the same operation key and keeps accoun
       pageId = String(input.data?.id)
       return { success: true, data: { id: pageId, draftVersion: 0, draft: { title: '', markdown: '', coverPath: null, assets: [] } } }
     }
+    if (path === `/api/pages/${pageId}` && input.method === 'GET') {
+      return { success: true, data: { id: pageId, draftVersion: 1, draft: { title: 'Release notes' }, publicationVersion: 0, online: false } }
+    }
     if (path === `/api/pages/${pageId}/draft`) {
       expect(input.data?.draftVersion).toBe(0)
       return { success: true, data: { id: pageId, draft: input.data, draftVersion: 1, online: false, publicationVersion: 0, publicUrl: null } }
@@ -73,10 +77,15 @@ it('retries a confirmed publication with the same operation key and keeps accoun
   await run('save')
   await run('preflight')
   expect(errors).not.toHaveBeenCalled()
-  await run('publish', '--confirm')
+  const receipt = JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).confirmationId
+  await run('publish', '--confirm', receipt)
   expect(publicationKeys).toHaveLength(1)
   expect(errors).toHaveBeenLastCalledWith(new Error('connection dropped after sending publish'))
-  await run('publish', '--confirm')
+  await run('status')
+  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).pending.key).toBe(receipt)
+  await run('status', '--forget-pending', 'stale-key')
+  expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_PENDING'))
+  await run('publish', '--confirm', receipt)
   expect(publicationKeys).toEqual([publicationKeys[0], publicationKeys[0]])
   expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ id: pageId, online: true })
 
@@ -170,11 +179,35 @@ it('requires a current preflight and explicit confirmation for a text-only page 
     draftTitle: 'Revised release notes', draftVersion: 2
   })
   await run('preflight')
-  await run('publish', '--confirm')
+  const reviewed = JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).confirmationId
+  await run('preflight')
+  const fresh = JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).confirmationId
+  await run('publish', '--confirm', reviewed)
+  expect(publish).not.toHaveBeenCalled()
+  await run('publish', '--confirm', fresh)
   expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ draftVersion: 2, confirmation: null }))
   await run('withdraw')
   expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_CONFIRM'))
   expect(withdraw).not.toHaveBeenCalled()
-  await run('withdraw', '--confirm')
+  await run('withdraw', '--confirm', '0')
+  expect(withdraw).not.toHaveBeenCalled()
+  await run('withdraw', '--confirm', '1')
   expect(withdraw).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ publicationVersion: 1 }))
+})
+
+it('rebinds a moved file without writing cloud content and preserves the binding if the target is unavailable', async () => {
+  const id = 'da7710e1-3b32-4f81-a3f7-b831ddbbb751'
+  const detail = { id, draftVersion: 4, publicationVersion: 2, online: true, draft: { title: 'Saved', markdown: 'Saved', coverPath: null, assets: [] } }
+  request.mockImplementation(async ({ method, url }) => {
+    expect(method).toBe('GET')
+    const path = new URL(url).pathname
+    if (path === '/api/profile/me') return { success: true, user: { id: 'author' } }
+    if (path.endsWith(id)) return { success: true, data: detail }
+    throw Object.assign(new Error('Missing'), { response: { status: 404, body: { code: 'NOT_FOUND', message: 'Missing' } } })
+  })
+  await run('bind', '--page', id)
+  await run('bind', '--page', '00000000-0000-4000-8000-000000000001')
+  expect(JSON.parse(String(vi.mocked(console.error).mock.lastCall?.[0])).error.code).toBe('NOT_FOUND')
+  await run('status')
+  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ id, draftVersion: 4 })
 })

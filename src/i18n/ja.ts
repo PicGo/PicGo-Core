@@ -63,7 +63,7 @@ export const JA: ILocales = {
   CLOUD_PAGE_CONFLICT: 'クラウドの下書きが変更されました。Portal で確認してから --replace-cloud-draft を使用してください。',
   CLOUD_PAGE_COUNT_LIMIT: 'PicGo Cloud のページ数が上限に達しました。ページを削除するか、プランをアップグレードしてください。ローカルファイルはそのまま使えます。',
   CLOUD_PAGE_PREFLIGHT: '公開前に preflight を実行し、保存済みの下書きを確認してください。',
-  CLOUD_PAGE_CONFIRM: '内容を確認し、--confirm を付けて実行してください。',
+  CLOUD_PAGE_CONFIRM: '公開時は確認した confirmationId を、公開停止時は status の publicationVersion を --confirm に指定してください。',
   CLOUD_PAGE_PENDING: '公開または取り下げの結果を確認するため、同じコマンドを再実行してください。',
   CLOUD_PAGE_FAILED: 'ページの操作を完了できませんでした。',
   CLOUD_COMMAND_LOGIN_HINT: '`picgo login`（または`picgo cloud login`）を実行してからリトライしてください。',

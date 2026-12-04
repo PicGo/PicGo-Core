@@ -23,6 +23,7 @@ import {
   getCloudErrorStatus,
   resolveUploadTarget
 } from '../../Request'
+import { ApiErrorCode } from '../../ApiErrorCode'
 import { MultipartStorage } from './MultipartStorage'
 
 /**
@@ -294,9 +295,17 @@ export async function runMultipartUpload (ctx: IPicGo, img: IImgInfo, privateUpl
 
   state.completedParts = [...completed.values()]
 
-  const finalUrl = await complete(ctx, authClient, token, state, fileName, img, diagLogger, privateUpload)
-  storage.remove(userId, fingerprint)
-  return finalUrl
+  try {
+    const finalUrl = await complete(ctx, authClient, token, state, fileName, img, diagLogger, privateUpload)
+    storage.remove(userId, fingerprint)
+    return finalUrl
+  } catch (error) {
+    if (privateUpload && getCloudErrorStatus(error) === 409 && getCloudErrorCode(error) === ApiErrorCode.InvalidRequest) {
+      // The original grant has expired or its temporary bytes are gone. A retry needs a fresh grant.
+      storage.remove(userId, fingerprint)
+    }
+    throw error
+  }
 }
 
 const completedParts = (state: MultipartSession): MultipartCompletedPart[] => state.completedParts
@@ -664,10 +673,13 @@ const complete = async (
   } catch (error) {
     handleAuthError(ctx, error)
     diagLogger?.error(`[multipart-complete] status=${getCloudErrorStatus(error) ?? '?'} code=${getCloudErrorCode(error) ?? '-'} server="${getCloudErrorMessage(error)}"`)
-    throw createCloudServiceError(
-      buildUserMessage(ctx, 'PICGO_CLOUD_UPLOAD_MULTIPART_COMPLETE_FAILED', error),
-      error
-    )
+    // A lost completion response can outlive the temporary object. Private completion
+    // checks the original grant and can return an already committed file.
+    if (!(privateUpload && getCloudErrorStatus(error) === 404 && getCloudErrorCode(error) === ApiErrorCode.MultipartUploadNotFound)) {
+      throw createCloudServiceError(
+        buildUserMessage(ctx, 'PICGO_CLOUD_UPLOAD_MULTIPART_COMPLETE_FAILED', error), error
+      )
+    }
   }
 
   // Mirror the single-PUT path: after multipart finalize, also call /api/album-items/complete

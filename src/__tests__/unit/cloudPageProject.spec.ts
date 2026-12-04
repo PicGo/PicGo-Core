@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -46,6 +46,18 @@ describe('Page projects', () => {
     await writeFile(join(directory, '.picgo-page-preview.html'), 'user document')
     await expect(writePagePreview(await readPageProject(source))).rejects.toMatchObject({ issue: 'preview' })
     expect(await readFile(join(directory, '.picgo-page-preview.html'), 'utf8')).toBe('user document')
+  })
+
+  it('only reads media in the Markdown directory after decoding paths and resolving links', async () => {
+    const project = join(directory, 'project')
+    await mkdir(project)
+    await writeFile(join(directory, 'cover.png'), 'fixture')
+    await symlink(directory, join(project, 'linked'), 'junction')
+    const source = join(project, 'page.md')
+    for (const name of ['../cover.png', '%2e%2e/cover.png', 'linked/cover.png']) {
+      await writeFile(source, `![Cover](${name})`)
+      await expect(readPageProject(source)).rejects.toThrow()
+    }
   })
 
   it.skipIf(process.platform !== 'win32')('accepts Windows cover paths without allowing traversal', async () => {

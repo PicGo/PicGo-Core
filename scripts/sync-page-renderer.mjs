@@ -14,7 +14,7 @@ const esbuildRequire = createRequire(portalRequire.resolve('vite/package.json'))
 const { build } = esbuildRequire('esbuild')
 const target = fileURLToPath(new URL('../src/plugins/commander/cloud/page/renderer.mjs', import.meta.url))
 const licenses = fileURLToPath(new URL('../PAGE-RENDERER-LICENSES.txt', import.meta.url))
-const hash = createHash('sha256').update(readFileSync(source)).digest('hex')
+const hash = createHash('sha256').update(readFileSync(source, 'utf8').replace(/\r\n/g, '\n')).digest('hex')
 
 const result = await build({
   absWorkingDir: hub,

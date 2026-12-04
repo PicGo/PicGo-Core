@@ -64,7 +64,7 @@ export const AR: ILocales = {
   CLOUD_PAGE_CONFLICT: 'تغيّرت المسودة السحابية. راجعها في البوابة قبل استخدام --replace-cloud-draft.',
   CLOUD_PAGE_COUNT_LIMIT: 'بلغ حسابك في PicGo Cloud الحد الأقصى لعدد الصفحات. احذف صفحة أو رقِّ اشتراكك لإضافة صفحة أخرى. تظل ملفاتك المحلية متاحة.',
   CLOUD_PAGE_PREFLIGHT: 'نفّذ الأمر preflight وراجع المسودة المحفوظة قبل النشر.',
-  CLOUD_PAGE_CONFIRM: 'راجع الإجراء المطلوب، ثم نفّذه باستخدام --confirm.',
+  CLOUD_PAGE_CONFIRM: 'مرّر confirmationId الذي راجعته عند النشر، أو publicationVersion من status عند سحب الصفحة، إلى الخيار --confirm.',
   CLOUD_PAGE_PENDING: 'النشر أو إلغاء النشر قيد الانتظار. أعد تنفيذ الإجراء نفسه لمعرفة النتيجة.',
   CLOUD_PAGE_FAILED: 'تعذّر إكمال أمر الصفحة.',
   CLOUD_AUTH_STATUS_LOGGED_IN: 'أنت مسجّل الدخول إلى PicGo Cloud (المستخدم: ${user})',

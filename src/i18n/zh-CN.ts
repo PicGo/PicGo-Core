@@ -61,7 +61,7 @@ export const ZH_CN = {
   CLOUD_PAGE_CONFLICT: '云端草稿已修改。请先在 Portal 检查差异，再使用 --replace-cloud-draft。',
   CLOUD_PAGE_COUNT_LIMIT: '已达 PicGo Cloud 页面数量上限。删除一个页面或升级套餐后即可新建，本地文件已保留。',
   CLOUD_PAGE_PREFLIGHT: '请运行 preflight 并检查已保存的草稿，再发布。',
-  CLOUD_PAGE_CONFIRM: '请检查操作内容，确认后使用 --confirm 执行。',
+  CLOUD_PAGE_CONFIRM: '发布时将已审阅的 confirmationId 传给 --confirm，撤回时传入 status 显示的 publicationVersion。',
   CLOUD_PAGE_PENDING: '有发布或撤回正在等待结果。请重试相同命令查看结果。',
   CLOUD_PAGE_FAILED: '页面操作未完成。',
   CLOUD_COMMAND_LOGIN_HINT: '请先执行 `picgo login`（或 `picgo cloud login`）后再重试。',

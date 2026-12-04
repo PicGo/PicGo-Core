@@ -4,7 +4,7 @@ import { readFile, realpath } from 'node:fs/promises'
 import { basename, isAbsolute, resolve } from 'node:path'
 import type { ILocalesKey } from '../../../../i18n/zh-CN'
 import { ApiErrorCode } from '../../../../lib/Cloud/ApiErrorCode'
-import { AuthRequestClient, getCloudErrorCode, getCloudErrorStatus } from '../../../../lib/Cloud/Request'
+import { AuthRequestClient, getCloudErrorCode, getCloudErrorData, getCloudErrorStatus } from '../../../../lib/Cloud/Request'
 import { FileService } from '../../../../lib/Cloud/services/FileService'
 import { API_BASE_URL } from '../../../../lib/utils'
 import type { IPicGo } from '../../../../types'
@@ -161,7 +161,9 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
           ? translate(bindingKeys[error.issue], error.path)
           : code === ApiErrorCode.PageCountLimit ? translate('CLOUD_PAGE_COUNT_LIMIT')
             : code === 'PAGE_DRAFT_CONFLICT' ? translate('CLOUD_PAGE_CONFLICT') : fallback
-      ctx.log.error(new Error(message))
+      const errorCode = error instanceof PageProjectError ? projectKeys[error.issue]
+        : error instanceof PageBindingError ? bindingKeys[error.issue] : code || 'CLOUD_PAGE_FAILED'
+      console.error(JSON.stringify({ error: { code: errorCode, message, details: getCloudErrorData(error)?.details } }))
       process.exitCode = 1
     }
   }
@@ -187,14 +189,14 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
 
   page.command('preview').argument('<markdown>').description('generate a local HTML preview without signing in')
     .option('--title <title>', 'use this display title')
-    .option('--cover <file>', 'use this in-directory image as the cover')
+    .option('--cover <file>', 'use an image relative to the Markdown directory as the cover')
     .action(async (input: string, options: SaveOptions) => {
       await execute(async () => ({ preview: await writePagePreview(await readPageProject(input, options)) }))
     })
 
   page.command('save').argument('<markdown>').description('save a private PicGo Cloud draft and upload referenced files')
     .option('--title <title>', 'use this display title')
-    .option('--cover <file>', 'use this in-directory image as the cover')
+    .option('--cover <file>', 'use an image relative to the Markdown directory as the cover')
     .option('--new-page', 'start a new Page binding for this file')
     .option('--replace-cloud-draft', 'replace separately edited cloud draft after reviewing it')
     .action(async (input: string, options: SaveOptions) => {
@@ -204,10 +206,35 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
       })
     })
 
+  page.command('bind').argument('<markdown>').requiredOption('--page <id>', 'existing Page ID in the active account')
+    .description('associate a local file with an existing Page without editing the cloud draft')
+    .action(async (input: string, options: { page: string }) => {
+      await execute(async () => await bound(input, async (source, state, write) => {
+        if (state?.pending) throw new PageBindingError('pending')
+        await realpath(source)
+        if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(options.page)) throw new PageBindingError('missing')
+        const current = await getPage<PageDetail>(api, 'GET', `/${options.page}`)
+        const binding = state?.pageId === current.id ? state : createPageBinding()
+        await write({ ...binding, created: true, pageId: current.id, draftVersion: current.draftVersion,
+          preflight: undefined, acknowledgedDraft: digestDraft(current.draft) })
+        return publicStatus(current)
+      }))
+    })
+
   page.command('status').argument('<markdown>').description('show the Page bound to this local file and account')
-    .action(async (input: string) => {
-      await execute(async () => await bound(input, async (_source, state) => {
-        return publicStatus(await getPage<PageDetail>(api, 'GET', `/${requireBinding(state).pageId}`))
+    .option('--forget-pending <key>', 'forget the specified local retry after checking the current Page status')
+    .action(async (input: string, options: { forgetPending?: string }) => {
+      await execute(async () => await bound(input, async (_source, state, write) => {
+        const binding = requireBinding(state)
+        const current = publicStatus(await getPage<PageDetail>(api, 'GET', `/${binding.pageId}`))
+        if (options.forgetPending) {
+          if (options.forgetPending !== binding.pending?.key) throw new PageBindingError('pending')
+          delete binding.pending
+          delete binding.preflight
+          await write(binding)
+        }
+        const pending = binding.pending
+        return pending ? { ...current, pending: { action: pending.action, key: pending.key, publicationVersion: pending.publicationVersion } } : current
       }))
     })
 
@@ -218,45 +245,50 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
         if (binding.pending) throw new PageBindingError('pending')
         const preflight = await getPage<PagePreflight>(api, 'POST', `/${binding.pageId}/preflight`, {})
         if (preflight.draftVersion !== binding.draftVersion) throw new PageBindingError('conflict')
-        binding.preflight = preflight
+        const confirmationId = randomUUID()
+        binding.preflight = { ...preflight, confirmationId }
         await write(binding)
         return {
           id: binding.pageId, draftVersion: preflight.draftVersion, publicationVersion: preflight.publicationVersion,
-          privateAssets: preflight.privateAssets, requiresConfirmation: true
+          confirmationId, privateAssets: preflight.privateAssets, requiresConfirmation: true
         }
       }))
     })
 
   page.command('publish').argument('<markdown>').description('publish the saved draft reviewed with preflight')
-    .option('--confirm', 'confirm publication and every disclosure listed in preflight')
-    .action(async (input: string, options: { confirm?: boolean }) => {
+    .option('--confirm [id]', 'supply the confirmationId from the reviewed preflight')
+    .action(async (input: string, options: { confirm?: string | true }) => {
       await execute(async () => await bound(input, async (_source, state, write) => {
         const binding = requireBinding(state)
         if (!options.confirm) throw new PageBindingError('confirm')
         if (binding.pending) {
           if (binding.pending.action !== 'publish') throw new PageBindingError('pending')
+          if (options.confirm !== binding.pending.key) throw new PageBindingError('confirm')
           return await runPublication(api, binding, binding.pending, write)
         }
         const prepared = binding.preflight
         if (!prepared) throw new PageBindingError('preflight')
+        if (typeof options.confirm !== 'string' || options.confirm !== prepared.confirmationId) throw new PageBindingError('confirm')
         return await runPublication(api, binding, {
-          action: 'publish', key: randomUUID(), draftVersion: prepared.draftVersion,
+          action: 'publish', key: options.confirm, draftVersion: prepared.draftVersion,
           publicationVersion: prepared.publicationVersion, confirmation: prepared.confirmation
         }, write)
       }))
     })
 
   page.command('withdraw').argument('<markdown>').description('remove visitor access to the published page')
-    .option('--confirm', 'confirm taking this page offline')
-    .action(async (input: string, options: { confirm?: boolean }) => {
+    .option('--confirm [version]', 'supply the publicationVersion shown by status')
+    .action(async (input: string, options: { confirm?: string | true }) => {
       await execute(async () => await bound(input, async (_source, state, write) => {
         const binding = requireBinding(state)
         if (!options.confirm) throw new PageBindingError('confirm')
         if (binding.pending) {
           if (binding.pending.action !== 'withdraw') throw new PageBindingError('pending')
+          if (options.confirm !== String(binding.pending.publicationVersion)) throw new PageBindingError('confirm')
           return await runPublication(api, binding, binding.pending, write)
         }
         const current = await getPage<PageDetail>(api, 'GET', `/${binding.pageId}`)
+        if (options.confirm !== String(current.publicationVersion)) throw new PageBindingError('confirm')
         if (!current.online) return publicStatus(current)
         return await runPublication(api, binding, {
           action: 'withdraw', key: randomUUID(), publicationVersion: current.publicationVersion
