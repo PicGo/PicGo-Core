@@ -101,6 +101,8 @@ Use `publish --confirm <confirmationId>` after reviewing the disclosure list fro
 
 PicGo stores the project binding under its local configuration directory and scopes it to the Cloud account. A subsequent save checks the version last saved by this project. Use `--replace-cloud-draft` after reviewing separate Portal edits, or `--new-page` to start a separate Page.
 
+Use `--title` to set the page name shown in My pages, browser tabs and link previews. Add a heading to the Markdown if you want a title inside the page body.
+
 The offline preview uses the PicGo Hub Markdown renderer. To synchronize it after a renderer change, run `node scripts/sync-page-renderer.mjs <picgo-hub-checkout>` with the Hub dependencies already installed. Review the generated bundle and dependency notices in the same change.
 
 ### Use in CLI

@@ -188,14 +188,14 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
   }
 
   page.command('preview').argument('<markdown>').description('generate a local HTML preview without signing in')
-    .option('--title <title>', 'use this display title')
+    .option('--title <title>', 'set the browser tab title')
     .option('--cover <file>', 'use an image relative to the Markdown directory as the cover')
     .action(async (input: string, options: SaveOptions) => {
       await execute(async () => ({ preview: await writePagePreview(await readPageProject(input, options)) }))
     })
 
   page.command('save').argument('<markdown>').description('save a private PicGo Cloud draft and upload referenced files')
-    .option('--title <title>', 'use this display title')
+    .option('--title <title>', 'set the page name used in the page list and link previews')
     .option('--cover <file>', 'use an image relative to the Markdown directory as the cover')
     .option('--new-page', 'start a new Page binding for this file')
     .option('--replace-cloud-draft', 'replace separately edited cloud draft after reviewing it')

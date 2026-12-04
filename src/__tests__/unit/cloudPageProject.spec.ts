@@ -37,6 +37,19 @@ describe('Page projects', () => {
     expect(await writePagePreview(project)).toBe(preview)
   })
 
+  it.each([
+    ['Intro without a heading', '<p>Intro without a heading</p>'],
+    ['# A **custom** heading', '<h1>A <strong>custom</strong> heading</h1>']
+  ])('keeps the page name out of the local preview body for %s', async (markdown, body) => {
+    const source = join(directory, 'update.md')
+    await writeFile(source, markdown)
+    const project = await readPageProject(source, { title: 'Release notes & demos' })
+    const html = await readFile(await writePagePreview(project), 'utf8')
+
+    expect(html).toContain('<title>Release notes &amp; demos</title>')
+    expect(html).toContain(`<body>${body}</body>`)
+  })
+
   it('refuses missing, out-of-directory and overwritten user files', async () => {
     const source = join(directory, 'update.md')
     await writeFile(source, '![Missing](./missing.png)')

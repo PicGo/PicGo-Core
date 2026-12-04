@@ -14,7 +14,6 @@ export interface PageAssetReference {
 
 export function compilePageMarkdown (markdown: string): PageMarkdownDocument
 export function getPageAssetReferences (document: PageMarkdownDocument): PageAssetReference[]
-export function startsWithPageTitle (document: PageMarkdownDocument, title: string): boolean
 export function escapePageHtml (value: string): string
 export function renderPageMarkdown (
   document: PageMarkdownDocument,
