@@ -12,13 +12,15 @@ import { EN } from './en'
 import { ZH_TW } from './zh-TW'
 import { KO } from './ko'
 import { JA } from './ja'
+import { AR } from './ar'
 
 const languageList: IStringKeyMap<IStringKeyMap<string>> = {
   'zh-CN': ZH_CN,
   'zh-TW': ZH_TW,
   en: EN,
   ko: KO,
-  ja: JA
+  ja: JA,
+  ar: AR
 }
 
 class I18nManager implements II18nManager {
