@@ -19,6 +19,10 @@ export interface IRequestPromiseOptions {
   url?: string
   method?: IMethod
   formData?: { [key: string]: any } | undefined
+  /**
+   * sent as an application/x-www-form-urlencoded body
+   */
+  form?: { [key: string]: any } | string | undefined
   qs?: any
   json?: boolean
   body?: any
