@@ -1,7 +1,7 @@
 import { open, realpath, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
-import { compilePageMarkdown, escapePageHtml, getPageAssetReferences, MAX_PAGE_HTML_BYTES, MAX_PAGE_MARKDOWN_BYTES, renderPageMarkdown } from './renderer.mjs'
+import { compilePageMarkdown, escapePageHtml, getPageAssetReferences, MAX_PAGE_HTML_BYTES, MAX_PAGE_MARKDOWN_BYTES, pageThemeCss, readPageMarkdownSource, renderPageMarkdown } from './renderer.mjs'
 
 interface PageProjectFile {
   path: string
@@ -70,7 +70,7 @@ const readPageProject = async (input: string, options: { title?: string; cover?:
     await handle.close()
   }
   const content = compilePageMarkdown(markdown)
-  const title = (options.title?.trim() || markdown.match(/^#\s+([^\r\n]+)/m)?.[1]?.trim() || '').slice(0, 240)
+  const title = (options.title?.trim() || readPageMarkdownSource(markdown).body.match(/^#\s+([^\r\n]+)/m)?.[1]?.trim() || '').slice(0, 240)
   const references = getPageAssetReferences(content)
   const coverPath = options.cover ? options.cover.split(sep).join('/').replace(/^\.\//, '') : null
   if (coverPath && !references.some(({ path }) => path === coverPath)) references.push({ path: coverPath, kind: 'image' })
@@ -90,8 +90,8 @@ const writePagePreview = async (project: PageProject): Promise<string> => {
   const title = escapePageHtml(project.title)
   const cover = project.coverPath && hrefs.get(project.coverPath)
   const coverMeta = cover ? `<meta property="og:image" content="${escapePageHtml(cover)}">` : ''
-  const start = `${marker}\n<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>${title}</title>${coverMeta}<style>body{font:1rem/1.6 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem}img,video,audio{display:block;max-width:100%;margin:1rem 0}pre,table{overflow:auto;display:block}</style></head><body>`
-  const end = '</body></html>\n'
+  const start = `${marker}\n<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>${title}</title>${coverMeta}<style>${pageThemeCss('body')}</style></head><body><main>`
+  const end = '</main></body></html>\n'
   const html = start + renderPageMarkdown(project.content, ({ path }) => hrefs.get(path) ?? null, {
     maxBytes: MAX_PAGE_HTML_BYTES - Buffer.byteLength(start) - Buffer.byteLength(end)
   }) + end

@@ -15,6 +15,8 @@ export interface PageAssetReference {
 export function compilePageMarkdown (markdown: string): PageMarkdownDocument
 export function getPageAssetReferences (document: PageMarkdownDocument): PageAssetReference[]
 export function escapePageHtml (value: string): string
+export function readPageMarkdownSource (markdown: string): { body: string; hideOutline: boolean }
+export function pageThemeCss (surface: 'body'): string
 export function renderPageMarkdown (
   document: PageMarkdownDocument,
   resolveMedia: (reference: PageAssetReference) => string | null,
