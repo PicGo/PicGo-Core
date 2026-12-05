@@ -29,7 +29,8 @@ describe('Page projects', () => {
     const preview = await writePagePreview(project)
     const html = await readFile(preview, 'utf8')
     expect(html).toContain('更新')
-    expect(html.match(/<h1>/g)).toHaveLength(1)
+    expect(html.match(/<h1\b/g)).toHaveLength(1)
+    expect(html).toContain('<h1 id="更新">')
     expect(html.match(/<img /g)).toHaveLength(1)
     expect(html).toContain('<meta property="og:image" content="./cover.png">')
     expect(html).toContain('<video src="./demo.mp4"')
@@ -39,15 +40,17 @@ describe('Page projects', () => {
 
   it.each([
     ['Intro without a heading', '<p>Intro without a heading</p>'],
-    ['# A **custom** heading', '<h1>A <strong>custom</strong> heading</h1>']
-  ])('keeps the page name out of the local preview body for %s', async (markdown, body) => {
+    ['# A **custom** heading', '<h1 id="a-custom-heading">A <strong>custom</strong> heading']
+  ])('keeps the page name out of the local preview body for %s', async (markdown, authoredContent) => {
     const source = join(directory, 'update.md')
     await writeFile(source, markdown)
     const project = await readPageProject(source, { title: 'Release notes & demos' })
     const html = await readFile(await writePagePreview(project), 'utf8')
+    const body = html.match(/<main>([\s\S]*?)<\/main>/)?.[1]
 
     expect(html).toContain('<title>Release notes &amp; demos</title>')
-    expect(html).toContain(`<body>${body}</body>`)
+    expect(body).toContain(authoredContent)
+    expect(body).not.toContain('Release notes')
   })
 
   it('refuses missing, out-of-directory and overwritten user files', async () => {
