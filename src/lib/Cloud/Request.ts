@@ -115,6 +115,23 @@ const createCloudServiceError = (message: string, cause?: unknown): ICloudServic
   return serviceError
 }
 
+// The local Worker signs same-origin proxy paths. Hosted R2 grants already
+// carry their own authorization and must never receive the PicGo bearer token.
+const resolveUploadTarget = (
+  url: string, headers: Record<string, string>, token: string
+): { url: string; headers: Record<string, string>; maxRedirects?: number } => {
+  const proxyPath = url.startsWith('/api/upload/put/') || url.startsWith('/api/upload/multipart-local/')
+  if (proxyPath) {
+    const base = new URL(API_BASE_URL)
+    const target = new URL(url, base)
+    if ((base.hostname === 'localhost' || base.hostname === '127.0.0.1') && target.origin === base.origin
+      && (target.pathname.startsWith('/api/upload/put/') || target.pathname.startsWith('/api/upload/multipart-local/'))) {
+      return { url: target.href, headers: { ...headers, Authorization: `Bearer ${token}` }, maxRedirects: 0 }
+    }
+  }
+  return { url, headers }
+}
+
 /**
  * Authenticated Request Client for PicGo Cloud API
  */
@@ -163,7 +180,8 @@ export {
   getCloudErrorData,
   getCloudErrorCode,
   getCloudErrorMessage,
-  getCloudErrorStatus
+  getCloudErrorStatus,
+  resolveUploadTarget
 }
 
 export type {

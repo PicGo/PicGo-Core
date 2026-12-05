@@ -24,6 +24,7 @@ interface MockCommand {
   arguments: ReturnType<typeof vi.fn>
   argument: ReturnType<typeof vi.fn>
   option: ReturnType<typeof vi.fn>
+  requiredOption: ReturnType<typeof vi.fn>
   action: ReturnType<typeof vi.fn>
 }
 
@@ -34,12 +35,14 @@ const createMockCommand = (): MockCommand => {
     arguments: vi.fn(),
     argument: vi.fn(),
     option: vi.fn(),
+    requiredOption: vi.fn(),
     action: vi.fn()
   }
   mock.command.mockReturnValue(mock)
   mock.description.mockReturnValue(mock)
   mock.arguments.mockReturnValue(mock)
   mock.argument.mockReturnValue(mock)
+  mock.requiredOption.mockReturnValue(mock)
   mock.option.mockReturnValue(mock)
   mock.action.mockReturnValue(mock)
   return mock

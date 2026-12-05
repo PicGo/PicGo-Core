@@ -2,19 +2,23 @@ import axios from 'axios'
 import mime from 'mime-types'
 import type { IImgInfo, IPicGo, IReqOptions } from '../../../types'
 import type { ILocalesKey } from '../../../i18n/zh-CN'
-import { AuthRequestClient, createCloudServiceError, getCloudErrorMessage, getCloudErrorStatus } from '../Request'
+import { AuthRequestClient, createCloudServiceError, getCloudErrorMessage, getCloudErrorStatus, resolveUploadTarget } from '../Request'
 import { MULTIPART_THRESHOLD_BYTES } from '../../../utils/static'
 import { runMultipartUpload } from './multipart/MultipartUploadService'
 import { uploadWithProgress } from '../../../utils/uploadWithProgress'
 
-interface IPresignResponse {
-  success: boolean
+interface IPresignGrant {
   objectKey?: string
   publicId?: string
   uploadUrl?: string
   url?: string
   method?: string
   headers?: Record<string, string>
+}
+
+interface IPresignResponse extends IPresignGrant {
+  success: boolean
+  data?: IPresignGrant
   message?: string
 }
 
@@ -31,7 +35,9 @@ interface ICompleteResponseItem {
 interface ICompleteResponse {
   success: boolean
   data?: {
-    item: ICompleteResponseItem
+    item?: ICompleteResponseItem
+    publicId?: string
+    previewUrl?: string
   }
   message?: string
 }
@@ -42,6 +48,7 @@ export type FileUploadResult = {
   height?: number
   size?: number
   contentType?: string
+  publicId?: string
 }
 
 export class FileService {
@@ -54,6 +61,18 @@ export class FileService {
   }
 
   async upload (img: IImgInfo): Promise<FileUploadResult> {
+    return await this.uploadFile(img, false)
+  }
+
+  async uploadPrivate (img: IImgInfo): Promise<string> {
+    const result = await this.uploadFile(img, true)
+    if (!result.publicId) {
+      throw new Error(this.ctx.i18n.translate<ILocalesKey>('PICGO_CLOUD_UPLOAD_INVALID_COMPLETE_RESPONSE'))
+    }
+    return result.publicId
+  }
+
+  private async uploadFile (img: IImgInfo, privateUpload: boolean): Promise<FileUploadResult> {
     const token = this.getToken()
     const fileName = this.getFileName(img)
     const image = this.getImageBuffer(img)
@@ -64,26 +83,30 @@ export class FileService {
     // picgo-gui, external plugins) never have to know which branch ran. Everything goes through
     // a single `fileService.upload(img)` call.
     if (image.length >= MULTIPART_THRESHOLD_BYTES) {
-      return await runMultipartUpload(this.ctx, img)
+      return privateUpload
+        ? await runMultipartUpload(this.ctx, img, true)
+        : await runMultipartUpload(this.ctx, img)
     }
 
     const presignTime = Date.now()
-    const presign = await this.callAuthenticatedStep(async () => {
+    const response = await this.callAuthenticatedStep(async () => {
       return await this.client.request<IPresignResponse>({
         method: 'POST',
-        url: '/api/upload/presign',
+        url: privateUpload ? '/api/upload/private/presign' : '/api/upload/presign',
         data: {
           filename: fileName,
-          ...(contentType ? { contentType } : {})
+          ...(contentType ? { contentType } : {}),
+          ...(privateUpload ? { sizeBytes: image.length } : {})
         }
       }, token)
     })
 
     this.ctx.log.debug('Presign duration', Date.now() - presignTime, 'ms')
 
-    if (!presign.success || !presign.objectKey || !presign.publicId || !presign.uploadUrl) {
+    const presign = privateUpload ? response.data : response
+    if (!response.success || !presign?.objectKey || !presign.publicId || !presign.uploadUrl) {
       throw new Error(
-        presign.message ||
+        response.message ||
         this.ctx.i18n.translate<ILocalesKey>('PICGO_CLOUD_UPLOAD_INVALID_PRESIGN_RESPONSE')
       )
     }
@@ -92,9 +115,8 @@ export class FileService {
     const uploadStartTime = Date.now()
     await uploadWithProgress<void>(this.ctx, {
       method: 'PUT',
-      url: presign.uploadUrl,
+      ...resolveUploadTarget(presign.uploadUrl, uploadHeaders, token),
       data: image,
-      headers: uploadHeaders,
       resolveWithFullResponse: true
     } as IReqOptions<Buffer>, {
       fileName,
@@ -107,7 +129,7 @@ export class FileService {
     const complete = await this.callAuthenticatedStep(async () => {
       return await this.client.request<ICompleteResponse>({
         method: 'POST',
-        url: '/api/album-items/complete',
+        url: privateUpload ? '/api/upload/private/complete' : '/api/album-items/complete',
         data: {
           objectKey: presign.objectKey,
           publicId: presign.publicId,
@@ -121,9 +143,13 @@ export class FileService {
     this.ctx.log.debug('Complete duration', completeTime - finalizeStartTime, 'ms')
     this.ctx.log.debug('All duration', completeTime - presignTime, 'ms')
 
+    const privateFile = complete.data
+    if (privateUpload && complete.success && privateFile && privateFile.publicId === presign.publicId && privateFile.previewUrl) {
+      return { publicId: privateFile.publicId, imgUrl: privateFile.previewUrl }
+    }
     const completeItem = complete.data?.item
     const finalUrl = completeItem?.imgUrl
-    if (!complete.success || typeof finalUrl !== 'string' || finalUrl.length === 0) {
+    if (privateUpload || !complete.success || typeof finalUrl !== 'string' || finalUrl.length === 0) {
       throw new Error(
         complete.message ||
         this.ctx.i18n.translate<ILocalesKey>('PICGO_CLOUD_UPLOAD_INVALID_COMPLETE_RESPONSE')

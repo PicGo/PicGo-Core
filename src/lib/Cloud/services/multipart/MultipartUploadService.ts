@@ -1,4 +1,4 @@
-import axios, { AxiosRequestConfig } from 'axios'
+import axios from 'axios'
 import { createHash } from 'node:crypto'
 import mime from 'mime-types'
 import type { FileUploadResult } from '../FileService'
@@ -20,8 +20,10 @@ import {
   createCloudServiceError,
   getCloudErrorCode,
   getCloudErrorMessage,
-  getCloudErrorStatus
+  getCloudErrorStatus,
+  resolveUploadTarget
 } from '../../Request'
+import { ApiErrorCode } from '../../ApiErrorCode'
 import { MultipartStorage } from './MultipartStorage'
 
 /**
@@ -34,8 +36,7 @@ const CONCURRENCY = 3
 /** Exponential backoff for transient part failures: sleep 1s / 2s / 4s before retries 1/2/3, then surface. */
 const BACKOFF_DELAYS_MS = [1000, 2000, 4000]
 
-interface InitiateResponse {
-  success?: boolean
+interface MultipartGrant {
   uploadId?: string
   objectKey?: string
   publicId?: string
@@ -43,6 +44,11 @@ interface InitiateResponse {
   partSize?: number
   partCount?: number
   parts?: MultipartPartInfo[]
+}
+
+interface InitiateResponse extends MultipartGrant {
+  success?: boolean
+  data?: MultipartGrant
   message?: string
 }
 
@@ -55,7 +61,7 @@ interface PartUrlsResponse {
 interface CompleteResponse {
   success?: boolean
   data?: {
-    item: {
+    item?: {
       id: string
       imgUrl: string
       width?: number
@@ -63,6 +69,8 @@ interface CompleteResponse {
       size?: number
       contentType?: string
     }
+    publicId?: string
+    previewUrl?: string
   }
   message?: string
 }
@@ -223,7 +231,7 @@ export class MultipartUploadService implements ICloudUploaderManager {
  * Deliberately not exposed on `ctx.cloud.uploader`: GUI / external plugins should go through
  * FileService so the size dispatch (single-PUT vs multipart) stays in one place.
  */
-export async function runMultipartUpload (ctx: IPicGo, img: IImgInfo): Promise<FileUploadResult> {
+export async function runMultipartUpload (ctx: IPicGo, img: IImgInfo, privateUpload = false): Promise<FileUploadResult> {
   const token = ctx.getConfig<string | undefined>('settings.picgoCloud.token')?.trim()
   if (!token) {
     throw new Error(ctx.i18n.translate<ILocalesKey>('PICGO_CLOUD_UPLOAD_LOGIN_REQUIRED'))
@@ -242,7 +250,7 @@ export async function runMultipartUpload (ctx: IPicGo, img: IImgInfo): Promise<F
   }
 
   const contentType = getContentType(img, fileName)
-  const userId = deriveUserId(token)
+  const userId = privateUpload ? `private-${deriveUserId(token)}` : deriveUserId(token)
   const fingerprint = computeFingerprint(buffer)
 
   const uploader = ctx.cloud.uploader as MultipartUploadService
@@ -261,7 +269,7 @@ export async function runMultipartUpload (ctx: IPicGo, img: IImgInfo): Promise<F
     // parts (the original presigns are 15-min lived and almost certainly expired by now).
     partUrls = await collectPartUrls(ctx, authClient, token, state, diagLogger)
   } else {
-    const initiated = await initiate(ctx, authClient, token, buffer.length, fileName, contentType, diagLogger)
+    const initiated = await initiate(ctx, authClient, token, buffer.length, fileName, contentType, diagLogger, privateUpload)
     state = initiated.session
     partUrls = initiated.partUrls
     storage.set(userId, fingerprint, state)
@@ -287,9 +295,17 @@ export async function runMultipartUpload (ctx: IPicGo, img: IImgInfo): Promise<F
 
   state.completedParts = [...completed.values()]
 
-  const finalUrl = await complete(ctx, authClient, token, state, fileName, img, diagLogger)
-  storage.remove(userId, fingerprint)
-  return finalUrl
+  try {
+    const finalUrl = await complete(ctx, authClient, token, state, fileName, img, diagLogger, privateUpload)
+    storage.remove(userId, fingerprint)
+    return finalUrl
+  } catch (error) {
+    if (privateUpload && getCloudErrorStatus(error) === 409 && getCloudErrorCode(error) === ApiErrorCode.InvalidRequest) {
+      // The original grant has expired or its temporary bytes are gone. A retry needs a fresh grant.
+      storage.remove(userId, fingerprint)
+    }
+    throw error
+  }
 }
 
 const completedParts = (state: MultipartSession): MultipartCompletedPart[] => state.completedParts
@@ -351,12 +367,13 @@ const initiate = async (
   sizeBytes: number,
   fileName: string,
   contentType: string,
-  diagLogger: ILogger | undefined
+  diagLogger: ILogger | undefined,
+  privateUpload: boolean
 ): Promise<{ session: MultipartSession; partUrls: Map<number, MultipartPartInfo> }> => {
   try {
-    const resp = await authClient.request<InitiateResponse>({
+    const response = await authClient.request<InitiateResponse>({
       method: 'POST',
-      url: '/api/upload/multipart/initiate',
+      url: privateUpload ? '/api/upload/private/multipart/initiate' : '/api/upload/multipart/initiate',
       data: {
         filename: fileName,
         contentType,
@@ -364,8 +381,9 @@ const initiate = async (
       }
     }, token)
 
-    if (!resp.success || !resp.uploadId || !resp.objectKey || !resp.publicId || !resp.url || !resp.partSize || !resp.partCount || !resp.parts) {
-      throw new Error(resp.message || ctx.i18n.translate<ILocalesKey>('PICGO_CLOUD_UPLOAD_INVALID_INITIATE_RESPONSE'))
+    const resp = privateUpload ? response.data : response
+    if (!response.success || !resp?.uploadId || !resp.objectKey || !resp.publicId || (!privateUpload && !resp.url) || !resp.partSize || !resp.partCount || !resp.parts) {
+      throw new Error(response.message || ctx.i18n.translate<ILocalesKey>('PICGO_CLOUD_UPLOAD_INVALID_INITIATE_RESPONSE'))
     }
 
     const session: MultipartSession = {
@@ -373,7 +391,7 @@ const initiate = async (
       uploadId: resp.uploadId,
       objectKey: resp.objectKey,
       publicId: resp.publicId,
-      url: resp.url,
+      url: resp.url ?? '',
       filename: fileName,
       size: sizeBytes,
       contentType,
@@ -461,7 +479,7 @@ const refreshAllUrls = async (
 const runPartWorkers = async (input: PartUploadInput): Promise<Map<number, MultipartCompletedPart>> => {
   const {
     state, userId, fingerprint, buffer, partUrls, completed,
-    diagLogger, internalAbort, ctx, resumed
+    diagLogger, internalAbort, ctx, resumed, token
   } = input
 
   const completedNumbers = new Set(completed.keys())
@@ -504,7 +522,7 @@ const runPartWorkers = async (input: PartUploadInput): Promise<Map<number, Multi
       const info = partUrls.get(partNumber)
       if (!info) throw new Error(`missing presign for part ${partNumber}`)
       try {
-        const etag = await putPart(ctx, info, slice, partNumber)
+        const etag = await putPart(ctx, info, slice, partNumber, token)
         const part: MultipartCompletedPart = { partNumber, etag }
         completed.set(partNumber, part)
         completedNumbers.add(partNumber)
@@ -596,19 +614,19 @@ const putPart = async (
   ctx: IPicGo,
   info: MultipartPartInfo,
   body: Buffer,
-  partNumber: number
+  partNumber: number,
+  token: string
 ): Promise<string> => {
   try {
-    const config: AxiosRequestConfig = {
+    const config: IReqOptions<Buffer> = {
       method: info.method,
-      url: info.url,
+      ...resolveUploadTarget(info.url, info.headers ?? {}, token),
       data: body,
-      headers: info.headers ?? {},
       resolveWithFullResponse: true,
       maxContentLength: Infinity,
       maxBodyLength: Infinity
-    } as AxiosRequestConfig
-    const response = await ctx.request<{ headers: Record<string, string> }, IReqOptions<Buffer>>(config as unknown as IReqOptions<Buffer>)
+    }
+    const response = await ctx.request<{ headers: Record<string, string> }, IReqOptions<Buffer>>(config)
     const headers = response.headers ?? {}
     const etag = headers.etag ?? headers.ETag ?? (headers as Record<string, string>).Etag
     if (!etag) {
@@ -631,7 +649,8 @@ const complete = async (
   state: MultipartSession,
   fileName: string,
   img: IImgInfo,
-  diagLogger: ILogger | undefined
+  diagLogger: ILogger | undefined,
+  privateUpload: boolean
 ): Promise<FileUploadResult> => {
   if (state.completedParts.length !== state.partCount) {
     throw createCloudServiceError(
@@ -654,10 +673,13 @@ const complete = async (
   } catch (error) {
     handleAuthError(ctx, error)
     diagLogger?.error(`[multipart-complete] status=${getCloudErrorStatus(error) ?? '?'} code=${getCloudErrorCode(error) ?? '-'} server="${getCloudErrorMessage(error)}"`)
-    throw createCloudServiceError(
-      buildUserMessage(ctx, 'PICGO_CLOUD_UPLOAD_MULTIPART_COMPLETE_FAILED', error),
-      error
-    )
+    // A lost completion response can outlive the temporary object. Private completion
+    // checks the original grant and can return an already committed file.
+    if (!(privateUpload && getCloudErrorStatus(error) === 404 && getCloudErrorCode(error) === ApiErrorCode.MultipartUploadNotFound)) {
+      throw createCloudServiceError(
+        buildUserMessage(ctx, 'PICGO_CLOUD_UPLOAD_MULTIPART_COMPLETE_FAILED', error), error
+      )
+    }
   }
 
   // Mirror the single-PUT path: after multipart finalize, also call /api/album-items/complete
@@ -665,7 +687,7 @@ const complete = async (
   try {
     const resp = await authClient.request<CompleteResponse>({
       method: 'POST',
-      url: '/api/album-items/complete',
+      url: privateUpload ? '/api/upload/private/complete' : '/api/album-items/complete',
       data: {
         objectKey: state.objectKey,
         publicId: state.publicId,
@@ -675,9 +697,13 @@ const complete = async (
       }
     }, token)
 
+    const privateFile = resp.data
+    if (privateUpload && resp.success && privateFile && privateFile.publicId === state.publicId && privateFile.previewUrl) {
+      return { publicId: privateFile.publicId, imgUrl: privateFile.previewUrl }
+    }
     const item = resp.data?.item
     const finalUrl = item?.imgUrl
-    if (!resp.success || typeof finalUrl !== 'string' || finalUrl.length === 0) {
+    if (privateUpload || !resp.success || typeof finalUrl !== 'string' || finalUrl.length === 0) {
       throw new Error(resp.message || 'invalid album-items complete response')
     }
     return {

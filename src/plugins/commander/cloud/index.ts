@@ -4,6 +4,7 @@ import { registerCloudDeleteCommand } from './delete'
 import { registerCloudGetCommand } from './get'
 import { applyCloudImportOptions, createCloudImportAction, registerCloudImportCommand } from './import'
 import { applyCloudListOptions, createCloudListAction, registerCloudListCommand } from './list'
+import { registerCloudPageCommand } from './page'
 import { registerCloudRetryCommand } from './retry'
 import { registerCloudAuthStatusCommand } from './status'
 import { registerCloudUpdateCommand } from './update'
@@ -37,6 +38,7 @@ const cloud: IPlugin = {
     registerCloudUpdateCommand(ctx, albumCommand)
     registerCloudDeleteCommand(ctx, albumCommand)
     registerCloudRetryCommand(ctx, albumCommand)
+    registerCloudPageCommand(ctx, cloudCommand)
 
     // cloud auth (auth status)
     const authCommand = cloudCommand
