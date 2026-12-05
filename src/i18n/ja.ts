@@ -57,7 +57,6 @@ export const JA: ILocales = {
   CLOUD_PAGE_SOURCE: 'Markdown ファイルを読み込めません：${path}',
   CLOUD_PAGE_ASSET: 'ページのフォルダー内のファイルを読み込めません：${path}',
   CLOUD_PAGE_LIMIT: 'ページの文書または添付ファイルが上限を超えています：${path}',
-  CLOUD_PAGE_PREVIEW_EXISTS: 'プレビューの保存先にすでにファイルがあります：${path}',
   CLOUD_PAGE_LOCKED: '別のページコマンドがロックを保持しています：${path}。異常終了した場合は、プロセスの終了を確認してからロックを削除してください。',
   CLOUD_PAGE_MISSING: '現在のアカウントでファイルを非公開の下書きとして保存してください。',
   CLOUD_PAGE_CONFLICT: 'クラウドの下書きが変更されました。Portal で確認してから --replace-cloud-draft を使用してください。',

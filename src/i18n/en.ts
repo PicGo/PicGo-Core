@@ -57,7 +57,6 @@ export const EN: ILocales = {
   CLOUD_PAGE_SOURCE: 'Could not read the Markdown source: ${path}',
   CLOUD_PAGE_ASSET: 'Could not read this file inside the page directory: ${path}',
   CLOUD_PAGE_LIMIT: 'The page exceeds the document or attachment limit: ${path}',
-  CLOUD_PAGE_PREVIEW_EXISTS: 'A file already exists at the preview path: ${path}',
   CLOUD_PAGE_LOCKED: 'Another Page command owns this lock: ${path}. If it exited unexpectedly, verify its process has stopped before removing the lock.',
   CLOUD_PAGE_MISSING: 'Save this file as a private Cloud draft with the current account first.',
   CLOUD_PAGE_CONFLICT: 'The cloud draft changed. Review it in the Portal before using --replace-cloud-draft.',

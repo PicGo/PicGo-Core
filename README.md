@@ -87,12 +87,16 @@ yarn add picgo -D
 
 ### Publish a PicGo Cloud Page
 
-Keep the Markdown and its images, video or audio in the same project directory. Preview locally, then save a private draft and review what will become public.
+Keep the Markdown and its images, video or audio in the same project directory. Sign in and save the page as a private draft.
 
 ```sh
-picgo cloud page preview ./update.md
 picgo cloud login
 picgo cloud page save ./update.md --cover ./cover.png
+```
+
+Open the returned `draftUrl` in the browser with the same PicGo Cloud account. The editor shows a private preview. When you are ready to publish, check which files will become public.
+
+```sh
 picgo cloud page preflight ./update.md
 picgo cloud page publish ./update.md --confirm <confirmationId>
 ```
@@ -103,7 +107,7 @@ PicGo stores the project binding under its local configuration directory and sco
 
 Use `--title` to set the page name shown in My pages, browser tabs and link previews. Add a heading to the Markdown if you want a title inside the page body.
 
-The offline preview uses the PicGo Hub Markdown renderer. To synchronize it after a renderer change, run `node scripts/sync-page-renderer.mjs <picgo-hub-checkout>` with the Hub dependencies already installed. Review the generated bundle and dependency notices in the same change.
+The CLI uses PicGo Hub's Markdown rules to identify the files a page needs. If the asset syntax changes, run `node scripts/sync-page-assets.mjs <picgo-hub-checkout>` with the Hub dependencies already installed. Review the generated bundle and dependency notices in the same change.
 
 ### Use in CLI
 

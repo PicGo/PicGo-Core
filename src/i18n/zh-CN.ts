@@ -55,7 +55,6 @@ export const ZH_CN = {
   CLOUD_PAGE_SOURCE: '无法读取 Markdown 正文：${path}',
   CLOUD_PAGE_ASSET: '无法读取页面目录中的文件：${path}',
   CLOUD_PAGE_LIMIT: '页面超过文档或附件上限：${path}',
-  CLOUD_PAGE_PREVIEW_EXISTS: '预览路径已有文件：${path}',
   CLOUD_PAGE_LOCKED: '另一个页面命令持有此锁：${path}。若命令意外退出，请确认其进程已结束，再移除该锁。',
   CLOUD_PAGE_MISSING: '请先用当前账号将此文件保存为私有草稿。',
   CLOUD_PAGE_CONFLICT: '云端草稿已修改。请先在 Portal 检查差异，再使用 --replace-cloud-draft。',

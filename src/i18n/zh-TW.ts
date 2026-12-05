@@ -57,7 +57,6 @@ export const ZH_TW: ILocales = {
   CLOUD_PAGE_SOURCE: '無法讀取 Markdown 正文：${path}',
   CLOUD_PAGE_ASSET: '無法讀取頁面目錄中的檔案：${path}',
   CLOUD_PAGE_LIMIT: '頁面超過文件或附件上限：${path}',
-  CLOUD_PAGE_PREVIEW_EXISTS: '預覽路徑已有檔案：${path}',
   CLOUD_PAGE_LOCKED: '另一個頁面命令持有此鎖定：${path}。若命令意外結束，請確認其程序已停止，再移除此鎖定。',
   CLOUD_PAGE_MISSING: '請先用目前的帳號將此檔案儲存為私人草稿。',
   CLOUD_PAGE_CONFLICT: '雲端草稿已變更。請先在 Portal 檢查差異，再使用 --replace-cloud-draft。',

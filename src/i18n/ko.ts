@@ -57,7 +57,6 @@ export const KO: ILocales = {
   CLOUD_PAGE_SOURCE: 'Markdown 파일을 읽을 수 없습니다: ${path}',
   CLOUD_PAGE_ASSET: '페이지 폴더의 파일을 읽을 수 없습니다: ${path}',
   CLOUD_PAGE_LIMIT: '페이지 문서 또는 첨부 파일 한도를 초과했습니다: ${path}',
-  CLOUD_PAGE_PREVIEW_EXISTS: '미리보기 경로에 파일이 이미 있습니다: ${path}',
   CLOUD_PAGE_LOCKED: '다른 페이지 명령이 이 잠금을 사용 중입니다: ${path}. 비정상적으로 닫혔다면 프로세스가 종료됐는지 확인한 뒤 잠금을 제거하세요.',
   CLOUD_PAGE_MISSING: '현재 계정으로 이 파일을 비공개 초안으로 먼저 저장해 주세요.',
   CLOUD_PAGE_CONFLICT: '클라우드 초안이 바뀌었습니다. Portal에서 확인한 뒤 --replace-cloud-draft를 사용하세요.',

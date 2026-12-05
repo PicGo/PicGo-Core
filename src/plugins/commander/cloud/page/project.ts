@@ -1,26 +1,22 @@
-import { open, realpath, stat, writeFile } from 'node:fs/promises'
+import { open, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
-import writeFileAtomic from 'write-file-atomic'
-import { compilePageMarkdown, escapePageHtml, getPageAssetReferences, MAX_PAGE_HTML_BYTES, MAX_PAGE_MARKDOWN_BYTES, pageThemeCss, readPageMarkdownSource, renderPageMarkdown } from './renderer.mjs'
+import { MAX_PAGE_MARKDOWN_BYTES, readPageSourceAssets } from './markdown-assets.mjs'
 
 interface PageProjectFile {
   path: string
   source: string
-  href: string
 }
 
 interface PageProject {
   source: string
-  root: string
   title: string
   markdown: string
   coverPath: string | null
   files: PageProjectFile[]
-  content: ReturnType<typeof compilePageMarkdown>
 }
 
 class PageProjectError extends Error {
-  readonly issue: 'source' | 'asset' | 'limit' | 'preview'
+  readonly issue: 'source' | 'asset' | 'limit'
   readonly path: string
 
   constructor (issue: PageProjectError['issue'], path: string, cause?: unknown) {
@@ -69,50 +65,16 @@ const readPageProject = async (input: string, options: { title?: string; cover?:
   } finally {
     await handle.close()
   }
-  const content = compilePageMarkdown(markdown)
-  const title = (options.title?.trim() || readPageMarkdownSource(markdown).body.match(/^#\s+([^\r\n]+)/m)?.[1]?.trim() || '').slice(0, 240)
-  const references = getPageAssetReferences(content)
+  const { body, references } = readPageSourceAssets(markdown)
+  const title = (options.title?.trim() || body.match(/^#\s+([^\r\n]+)/m)?.[1]?.trim() || '').slice(0, 240)
   const coverPath = options.cover ? options.cover.split(sep).join('/').replace(/^\.\//, '') : null
   if (coverPath && !references.some(({ path }) => path === coverPath)) references.push({ path: coverPath, kind: 'image' })
   if (references.length > 50) throw new PageProjectError('limit', input)
-  const files = await Promise.all(references.map(async ({ path }) => {
-    const resolved = await resolveProjectFile(root, path, 'asset')
-    return { path, source: resolved, href: './' + relative(root, resolved).split(sep).map(encodeURIComponent).join('/') }
-  }))
-  return { source, root, title, markdown, coverPath, files, content }
+  const files = await Promise.all(references.map(async ({ path }) => ({
+    path, source: await resolveProjectFile(root, path, 'asset')
+  })))
+  return { source, title, markdown, coverPath, files }
 }
 
-const writePagePreview = async (project: PageProject): Promise<string> => {
-  const marker = '<!-- PicGo Cloud local preview -->'
-  const path = resolve(project.root, '.picgo-page-preview.html')
-  const hrefs = new Map(project.files.map(file => [file.path, file.href]))
-  const policy = "default-src 'none'; img-src file:; media-src file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
-  const title = escapePageHtml(project.title)
-  const cover = project.coverPath && hrefs.get(project.coverPath)
-  const coverMeta = cover ? `<meta property="og:image" content="${escapePageHtml(cover)}">` : ''
-  const start = `${marker}\n<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${policy}"><title>${title}</title>${coverMeta}<style>${pageThemeCss('body')}</style></head><body><main>`
-  const end = '</main></body></html>\n'
-  const html = start + renderPageMarkdown(project.content, ({ path }) => hrefs.get(path) ?? null, {
-    maxBytes: MAX_PAGE_HTML_BYTES - Buffer.byteLength(start) - Buffer.byteLength(end)
-  }) + end
-
-  try {
-    await writeFile(path, html, { flag: 'wx', mode: 0o600 })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    if (await realpath(path) !== path) throw new PageProjectError('preview', path)
-    const file = await open(path, 'r+')
-    try {
-      const firstBytes = Buffer.alloc(Buffer.byteLength(marker))
-      const { bytesRead } = await file.read(firstBytes, 0, firstBytes.length, 0)
-      if (bytesRead !== firstBytes.length || firstBytes.toString('utf-8') !== marker) throw new PageProjectError('preview', path)
-    } finally {
-      await file.close()
-    }
-    await writeFileAtomic(path, html, { mode: 0o600 })
-  }
-  return path
-}
-
-export { PageProjectError, readPageProject, writePagePreview }
+export { PageProjectError, readPageProject }
 export type { PageProject }

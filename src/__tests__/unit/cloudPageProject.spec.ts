@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { readPageProject, writePagePreview } from '../../plugins/commander/cloud/page/project'
+import { readPageProject } from '../../plugins/commander/cloud/page/project'
 import { createPageBinding, hash, withPageBinding } from '../../plugins/commander/cloud/page/state'
 
 describe('Page projects', () => {
@@ -17,51 +17,37 @@ describe('Page projects', () => {
     await rm(directory, { recursive: true, force: true })
   })
 
-  it('previews a local project with safe HTML and only referenced assets', async () => {
+  it('collects referenced assets without changing local Markdown or creating an HTML preview', async () => {
     const source = join(directory, 'update.md')
-    await writeFile(source, '# 更新\n\n![截图](./cover.png)\n\n[电影](./demo.mp4)\n\n<script>no()</script>')
+    const markdown = [
+      '---\noutline: false\n---', '# 更新', '::: details 截图\n\n![截图](./cover.png)\n\n:::',
+      '[电影](./demo.mp4)', '```md\n![Example](./ignored.png)\n```'
+    ].join('\n\n')
+    await writeFile(source, markdown)
     await writeFile(join(directory, 'cover.png'), 'image fixture')
     await writeFile(join(directory, 'demo.mp4'), 'video fixture')
     await writeFile(join(directory, 'unused.mov'), 'unused fixture')
 
     const project = await readPageProject(source, { cover: './cover.png' })
+    expect(project).toMatchObject({ markdown, title: '更新', coverPath: 'cover.png' })
     expect(project.files.map(({ path }) => path)).toEqual(['cover.png', 'demo.mp4'])
-    const preview = await writePagePreview(project)
-    const html = await readFile(preview, 'utf8')
-    expect(html).toContain('更新')
-    expect(html.match(/<h1\b/g)).toHaveLength(1)
-    expect(html).toContain('<h1 id="更新">')
-    expect(html.match(/<img /g)).toHaveLength(1)
-    expect(html).toContain('<meta property="og:image" content="./cover.png">')
-    expect(html).toContain('<video src="./demo.mp4"')
-    expect(html).not.toContain('<script>')
-    expect(await writePagePreview(project)).toBe(preview)
+    expect((await readdir(directory)).sort()).toEqual(['cover.png', 'demo.mp4', 'unused.mov', 'update.md'])
   })
 
-  it.each([
-    ['Intro without a heading', '<p>Intro without a heading</p>'],
-    ['# A **custom** heading', '<h1 id="a-custom-heading">A <strong>custom</strong> heading']
-  ])('keeps the page name out of the local preview body for %s', async (markdown, authoredContent) => {
+  it('keeps the page name separate from the Markdown', async () => {
     const source = join(directory, 'update.md')
+    const markdown = '# A **custom** heading'
     await writeFile(source, markdown)
     const project = await readPageProject(source, { title: 'Release notes & demos' })
-    const html = await readFile(await writePagePreview(project), 'utf8')
-    const body = html.match(/<main>([\s\S]*?)<\/main>/)?.[1]
-
-    expect(html).toContain('<title>Release notes &amp; demos</title>')
-    expect(body).toContain(authoredContent)
-    expect(body).not.toContain('Release notes')
+    expect(project).toMatchObject({ title: 'Release notes & demos', markdown })
   })
 
-  it('refuses missing, out-of-directory and overwritten user files', async () => {
+  it('refuses missing files and references outside the project', async () => {
     const source = join(directory, 'update.md')
     await writeFile(source, '![Missing](./missing.png)')
     await expect(readPageProject(source)).rejects.toMatchObject({ issue: 'asset', path: 'missing.png' })
-    await expect(readPageProject(source, { cover: '../outside.png' })).rejects.toMatchObject({ issue: 'asset', path: '../outside.png' })
     await writeFile(source, '# Update')
-    await writeFile(join(directory, '.picgo-page-preview.html'), 'user document')
-    await expect(writePagePreview(await readPageProject(source))).rejects.toMatchObject({ issue: 'preview' })
-    expect(await readFile(join(directory, '.picgo-page-preview.html'), 'utf8')).toBe('user document')
+    await expect(readPageProject(source, { cover: '../outside.png' })).rejects.toMatchObject({ issue: 'asset', path: '../outside.png' })
   })
 
   it('only reads media in the Markdown directory after decoding paths and resolving links', async () => {

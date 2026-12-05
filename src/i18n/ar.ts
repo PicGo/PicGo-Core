@@ -58,7 +58,6 @@ export const AR: ILocales = {
   CLOUD_PAGE_SOURCE: 'تعذّرت قراءة ملف Markdown المصدر: ${path}',
   CLOUD_PAGE_ASSET: 'تعذّرت قراءة هذا الملف داخل مجلد الصفحة: ${path}',
   CLOUD_PAGE_LIMIT: 'تجاوزت الصفحة الحد المسموح به للمستند أو المرفقات: ${path}',
-  CLOUD_PAGE_PREVIEW_EXISTS: 'يوجد ملف بالفعل في مسار المعاينة: ${path}',
   CLOUD_PAGE_LOCKED: 'يستخدم أمر آخر للصفحات هذا القفل: ${path}. إذا توقف بشكل غير متوقع، تأكّد من انتهاء العملية قبل إزالة القفل.',
   CLOUD_PAGE_MISSING: 'احفظ هذا الملف كمسودة خاصة في PicGo Cloud باستخدام الحساب الحالي أولًا.',
   CLOUD_PAGE_CONFLICT: 'تغيّرت المسودة السحابية. راجعها في البوابة قبل استخدام --replace-cloud-draft.',

@@ -6,10 +6,10 @@ import type { ILocalesKey } from '../../../../i18n/zh-CN'
 import { ApiErrorCode } from '../../../../lib/Cloud/ApiErrorCode'
 import { AuthRequestClient, getCloudErrorCode, getCloudErrorData, getCloudErrorStatus } from '../../../../lib/Cloud/Request'
 import { FileService } from '../../../../lib/Cloud/services/FileService'
-import { API_BASE_URL } from '../../../../lib/utils'
+import { API_BASE_URL, CLOUD_BASE_URL } from '../../../../lib/utils'
 import type { IPicGo } from '../../../../types'
 import { ensureCloudLogin, printJson } from '../shared'
-import { PageProjectError, readPageProject, type PageProject, writePagePreview } from './project'
+import { PageProjectError, readPageProject, type PageProject } from './project'
 import { createPageBinding, hash, type PageBinding, PageBindingError, type PageOperation, type PagePreflight, withPageBinding } from './state'
 
 type PageDraft = {
@@ -33,9 +33,10 @@ type SaveOptions = {
   replaceCloudDraft?: boolean
 }
 
-function publicStatus (page: PageDetail) {
+function draftStatus (page: PageDetail) {
   return {
     id: page.id, online: page.online, publicUrl: page.publicUrl,
+    draftUrl: new URL(`/pages/${encodeURIComponent(page.id)}`, CLOUD_BASE_URL).href,
     draftTitle: page.draft.title, draftVersion: page.draftVersion, publicationVersion: page.publicationVersion
   }
 }
@@ -110,7 +111,7 @@ async function savePage (
   delete binding.preflight
   binding.assets = binding.assets.filter((asset) => assets.some(({ path, publicId }) => path === asset.path && publicId === asset.publicId))
   await write(binding)
-  return publicStatus(saved)
+  return draftStatus(saved)
 }
 
 async function runPublication (
@@ -138,7 +139,7 @@ async function runPublication (
 }
 
 function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
-  const page = cloud.command('page').description('preview and publish Markdown Pages on PicGo Cloud')
+  const page = cloud.command('page').description('save and publish Markdown Pages on PicGo Cloud')
   const api = new AuthRequestClient(ctx)
   const translate = (key: ILocalesKey, path?: string) => ctx.i18n.translate<ILocalesKey>(key, path ? { path } : undefined)
 
@@ -147,7 +148,7 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
       printJson(await action())
     } catch (error) {
       const projectKeys = {
-        source: 'CLOUD_PAGE_SOURCE', asset: 'CLOUD_PAGE_ASSET', limit: 'CLOUD_PAGE_LIMIT', preview: 'CLOUD_PAGE_PREVIEW_EXISTS'
+        source: 'CLOUD_PAGE_SOURCE', asset: 'CLOUD_PAGE_ASSET', limit: 'CLOUD_PAGE_LIMIT'
       } as const
       const bindingKeys = {
         locked: 'CLOUD_PAGE_LOCKED', missing: 'CLOUD_PAGE_MISSING', conflict: 'CLOUD_PAGE_CONFLICT',
@@ -187,14 +188,7 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
     return state
   }
 
-  page.command('preview').argument('<markdown>').description('generate a local HTML preview without signing in')
-    .option('--title <title>', 'set the browser tab title')
-    .option('--cover <file>', 'use an image relative to the Markdown directory as the cover')
-    .action(async (input: string, options: SaveOptions) => {
-      await execute(async () => ({ preview: await writePagePreview(await readPageProject(input, options)) }))
-    })
-
-  page.command('save').argument('<markdown>').description('save a private PicGo Cloud draft and upload referenced files')
+  page.command('save').argument('<markdown>').description('save a private draft with its files and return its Cloud URL')
     .option('--title <title>', 'set the page name used in the page list and link previews')
     .option('--cover <file>', 'use an image relative to the Markdown directory as the cover')
     .option('--new-page', 'start a new Page binding for this file')
@@ -217,7 +211,7 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
         const binding = state?.pageId === current.id ? state : createPageBinding()
         await write({ ...binding, created: true, pageId: current.id, draftVersion: current.draftVersion,
           preflight: undefined, acknowledgedDraft: digestDraft(current.draft) })
-        return publicStatus(current)
+        return draftStatus(current)
       }))
     })
 
@@ -226,7 +220,7 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
     .action(async (input: string, options: { forgetPending?: string }) => {
       await execute(async () => await bound(input, async (_source, state, write) => {
         const binding = requireBinding(state)
-        const current = publicStatus(await getPage<PageDetail>(api, 'GET', `/${binding.pageId}`))
+        const current = draftStatus(await getPage<PageDetail>(api, 'GET', `/${binding.pageId}`))
         if (options.forgetPending) {
           if (options.forgetPending !== binding.pending?.key) throw new PageBindingError('pending')
           delete binding.pending
@@ -289,7 +283,7 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
         }
         const current = await getPage<PageDetail>(api, 'GET', `/${binding.pageId}`)
         if (options.confirm !== String(current.publicationVersion)) throw new PageBindingError('confirm')
-        if (!current.online) return publicStatus(current)
+        if (!current.online) return draftStatus(current)
         return await runPublication(api, binding, {
           action: 'withdraw', key: randomUUID(), publicationVersion: current.publicationVersion
         }, write)
