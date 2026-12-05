@@ -76,8 +76,9 @@ it('retries a confirmed publication with the same operation key and keeps accoun
   })
 
   await run('save')
+  const draftUrl = new URL(`/pages/${pageId}`, CLOUD_BASE_URL).href
   expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({
-    id: pageId, online: false, publicUrl: null, draftUrl: new URL(`/pages/${pageId}`, CLOUD_BASE_URL).href
+    id: pageId, online: false, publicUrl: null, draftUrl, previewUrl: `${draftUrl}/preview`
   })
   await run('preflight')
   expect(errors).not.toHaveBeenCalled()
@@ -86,9 +87,9 @@ it('retries a confirmed publication with the same operation key and keeps accoun
   expect(publicationKeys).toHaveLength(1)
   expect(errors).toHaveBeenLastCalledWith(new Error('connection dropped after sending publish'))
   await run('status')
-  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).pending.key).toBe(receipt)
-  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).draftUrl)
-    .toBe(new URL(`/pages/${pageId}`, CLOUD_BASE_URL).href)
+  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({
+    pending: { key: receipt }, draftUrl, previewUrl: `${draftUrl}/preview`
+  })
   await run('status', '--forget-pending', 'stale-key')
   expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_PENDING'))
   await run('publish', '--confirm', receipt)

@@ -34,9 +34,11 @@ type SaveOptions = {
 }
 
 function draftStatus (page: PageDetail) {
+  const draftUrl = new URL(`/pages/${encodeURIComponent(page.id)}`, CLOUD_BASE_URL).href
   return {
     id: page.id, online: page.online, publicUrl: page.publicUrl,
-    draftUrl: new URL(`/pages/${encodeURIComponent(page.id)}`, CLOUD_BASE_URL).href,
+    previewUrl: `${draftUrl}/preview`,
+    draftUrl,
     draftTitle: page.draft.title, draftVersion: page.draftVersion, publicationVersion: page.publicationVersion
   }
 }
