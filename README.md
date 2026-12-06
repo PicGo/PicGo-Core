@@ -94,7 +94,7 @@ picgo cloud login
 picgo cloud page save ./update.md --cover ./cover.png
 ```
 
-Open the returned `draftUrl` in the browser with the same PicGo Cloud account. The editor shows a private preview. When you are ready to publish, check which files will become public.
+Open the returned `previewUrl` in the browser with the same PicGo Cloud account to see the saved draft. Use `draftUrl` to edit it. When you are ready to publish, check which files will become public.
 
 ```sh
 picgo cloud page preflight ./update.md
@@ -107,7 +107,7 @@ PicGo stores the project binding under its local configuration directory and sco
 
 Use `--title` to set the page name shown in My pages, browser tabs and link previews. Add a heading to the Markdown if you want a title inside the page body.
 
-The CLI uses PicGo Hub's Markdown rules to identify the files a page needs. If the asset syntax changes, run `node scripts/sync-page-assets.mjs <picgo-hub-checkout>` with the Hub dependencies already installed. Review the generated bundle and dependency notices in the same change.
+PicGo Cloud inspects the Markdown and returns the files needed by the draft. The CLI resolves those paths inside the project and uploads them privately. If a save reports missing local media, fix the references or add the files, then run the same save command again.
 
 ### Use in CLI
 

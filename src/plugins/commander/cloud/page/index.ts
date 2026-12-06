@@ -9,7 +9,7 @@ import { FileService } from '../../../../lib/Cloud/services/FileService'
 import { API_BASE_URL, CLOUD_BASE_URL } from '../../../../lib/utils'
 import type { IPicGo } from '../../../../types'
 import { ensureCloudLogin, printJson } from '../shared'
-import { PageProjectError, readPageProject, type PageProject } from './project'
+import { PageProjectError, readPageProject, type PageProject, type PageSourceInspection } from './project'
 import { createPageBinding, hash, type PageBinding, PageBindingError, type PageOperation, type PagePreflight, withPageBinding } from './state'
 
 type PageDraft = {
@@ -107,8 +107,10 @@ async function savePage (
   const draft = { title: project.title, markdown: project.markdown, coverPath: project.coverPath, assets }
   binding.acknowledgedDraft = digestDraft(draft)
   await write(binding)
-  const saved = binding.acknowledgedDraft === serverDigest
-    ? server : await getPage<PageDetail>(api, 'PUT', path + '/draft', { ...draft, draftVersion: server.draftVersion })
+  const saved = await getPage<PageDetail>(api, 'PUT', path + '/draft', {
+    ...draft, draftVersion: server.draftVersion, requireCompleteAssets: true
+  })
+  binding.acknowledgedDraft = digestDraft(saved.draft)
   binding.draftVersion = saved.draftVersion
   delete binding.preflight
   binding.assets = binding.assets.filter((asset) => assets.some(({ path, publicId }) => path === asset.path && publicId === asset.publicId))
@@ -197,7 +199,9 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
     .option('--replace-cloud-draft', 'replace separately edited cloud draft after reviewing it')
     .action(async (input: string, options: SaveOptions) => {
       await execute(async () => {
-        const project = await readPageProject(input, options)
+        ensureCloudLogin(ctx)
+        const project = await readPageProject(input, options, async source =>
+          await getPage<PageSourceInspection>(api, 'POST', '/inspect-source', source))
         return await bound(project.source, async (_path, state, write) => await savePage(ctx, api, project, options, state, write))
       })
     })

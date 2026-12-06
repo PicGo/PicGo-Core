@@ -11,7 +11,6 @@ const tsEslintRecommendedAdjustments =
   tsPlugin.configs['eslint-recommended'].overrides?.[0]?.rules ?? {}
 
 module.exports = [
-  { ignores: ['src/plugins/commander/cloud/page/markdown-assets.mjs'] },
   {
     ignores: [
       '**/dist/**',

@@ -52,6 +52,10 @@ it('retries a confirmed publication with the same operation key and keeps accoun
   request.mockImplementation(async (input) => {
     const path = new URL(input.url).pathname
     if (path === '/api/profile/me') return { success: true, user: { id: userId } }
+    if (path === '/api/pages/inspect-source') {
+      expect(input).toMatchObject({ method: 'POST', data: { markdown: '# Release notes', coverPath: null } })
+      return { success: true, data: { suggestedTitle: 'Release notes', assetPaths: [] } }
+    }
     if (path === '/api/pages' && input.method === 'POST') {
       pageId = String(input.data?.id)
       return { success: true, data: { id: pageId, draftVersion: 0, draft: { title: '', markdown: '', coverPath: null, assets: [] } } }
@@ -60,7 +64,7 @@ it('retries a confirmed publication with the same operation key and keeps accoun
       return { success: true, data: { id: pageId, draftVersion: 1, draft: { title: 'Release notes' }, publicationVersion: 0, online: false } }
     }
     if (path === `/api/pages/${pageId}/draft`) {
-      expect(input.data?.draftVersion).toBe(0)
+      expect(input.data).toMatchObject({ draftVersion: 0, requireCompleteAssets: true })
       return { success: true, data: { id: pageId, draft: input.data, draftVersion: 1, online: false, publicationVersion: 0, publicUrl: null } }
     }
     if (path === `/api/pages/${pageId}/preflight`) {
@@ -109,6 +113,7 @@ it('keeps the original page binding when a new page is rejected at the page limi
   request.mockImplementation(async ({ method, url, data }) => {
     const path = new URL(url).pathname
     if (path === '/api/profile/me') return { success: true, user: { id: 'author' } }
+    if (path === '/api/pages/inspect-source') return { success: true, data: { suggestedTitle: draft.title, assetPaths: [] } }
     if (method === 'POST' && path === '/api/pages') {
       if (saved) {
         expect(data?.id).not.toBe(created.id)
@@ -145,6 +150,9 @@ it('requires a current preflight and explicit confirmation for a text-only page 
   request.mockImplementation(async ({ method, url, data }) => {
     const path = new URL(url).pathname
     if (path === '/api/profile/me') return { success: true, user: { id: 'author' } }
+    if (path === '/api/pages/inspect-source') {
+      return { success: true, data: { suggestedTitle: String(data?.markdown).replace(/^# /, ''), assetPaths: [] } }
+    }
     if (method === 'POST' && path === '/api/pages') pageId = String(data?.id)
     const pagePath = '/api/pages/' + pageId
     if (method === 'PUT' && path === pagePath + '/draft') {
