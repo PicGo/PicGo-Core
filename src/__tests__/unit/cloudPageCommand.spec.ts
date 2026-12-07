@@ -108,7 +108,11 @@ it('retries a confirmed publication with the same operation key and keeps accoun
 
 it('keeps the original page binding when a new page is rejected at the page limit', async () => {
   const draft = { title: 'Release notes', markdown: '# Release notes', coverPath: null, assets: [] }
-  const created = { id: '', draftVersion: 0, publicationVersion: 0, online: false, publicUrl: null, draft }
+  const links = {
+    draftUrl: 'https://portal.example.test/author/draft',
+    previewUrl: 'https://portal.example.test/author/preview'
+  }
+  const created = { id: '', draftVersion: 0, publicationVersion: 0, online: false, publicUrl: null, draft, ...links }
   let saved = false
   request.mockImplementation(async ({ method, url, data }) => {
     const path = new URL(url).pathname
@@ -134,11 +138,12 @@ it('keeps the original page binding when a new page is rejected at the page limi
 
   await run('save')
   expect(errors).not.toHaveBeenCalled()
+  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject(links)
   await run('save', '--new-page')
   expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_COUNT_LIMIT'))
   expect(process.exitCode).toBe(1)
   await run('status')
-  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ id: created.id, draftVersion: 1 })
+  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ id: created.id, draftVersion: 1, ...links })
 })
 
 it('requires a current preflight and explicit confirmation for a text-only page and its withdrawal', async () => {

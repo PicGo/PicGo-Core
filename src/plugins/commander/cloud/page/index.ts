@@ -24,7 +24,12 @@ type PageStatus = {
   publicUrl: string | null
   publicationVersion: number
 }
-type PageDetail = PageStatus & { draftVersion: number; draft: PageDraft }
+type PageDetail = PageStatus & {
+  draftVersion: number
+  draft: PageDraft
+  draftUrl?: string | null
+  previewUrl?: string | null
+}
 
 type SaveOptions = {
   title?: string
@@ -34,11 +39,11 @@ type SaveOptions = {
 }
 
 function draftStatus (page: PageDetail) {
-  const draftUrl = new URL(`/pages/${encodeURIComponent(page.id)}`, CLOUD_BASE_URL).href
+  const fallback = new URL(`/pages/${encodeURIComponent(page.id)}`, CLOUD_BASE_URL).href
   return {
     id: page.id, online: page.online, publicUrl: page.publicUrl,
-    previewUrl: `${draftUrl}/preview`,
-    draftUrl,
+    previewUrl: page.previewUrl ?? `${fallback}/preview`,
+    draftUrl: page.draftUrl ?? fallback,
     draftTitle: page.draft.title, draftVersion: page.draftVersion, publicationVersion: page.publicationVersion
   }
 }
