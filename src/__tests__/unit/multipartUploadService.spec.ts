@@ -77,6 +77,7 @@ const createCtx = async (overrides: { token?: string | undefined } = {}): Promis
 
 interface MockRoutes {
   initiate?: () => unknown | Promise<unknown>
+  uploadStatus?: () => unknown | Promise<unknown>
   partUrls?: (data: { partNumbers: number[] }) => unknown | Promise<unknown>
   multipartComplete?: () => unknown | Promise<unknown>
   abort?: () => unknown | Promise<unknown>
@@ -90,6 +91,10 @@ const wireRequest = (request: ReturnType<typeof vi.fn>, routes: MockRoutes): voi
     if (url.includes('/api/upload/multipart/initiate')) {
       if (!routes.initiate) throw new Error('unmocked initiate')
       return await routes.initiate()
+    }
+    if (url.includes('/api/upload/status')) {
+      if (!routes.uploadStatus) throw new Error('unmocked upload status')
+      return await routes.uploadStatus()
     }
     if (url.includes('/api/upload/multipart/part-urls')) {
       if (!routes.partUrls) throw new Error('unmocked part-urls')
@@ -309,6 +314,93 @@ describe('runMultipartUpload — happy path', () => {
 })
 
 describe('runMultipartUpload — resume', () => {
+  const staleSession = async (complete = false) => {
+    const bundle = await createCtx()
+    const buffer = makeBuffer(12 * 1024 * 1024)
+    const storage = new MultipartStorage(bundle.ctx)
+    const fingerprint = fingerprintOf(buffer)
+    storage.set(USER_ID, fingerprint, {
+      v: 1, uploadId: 'stale-upload', objectKey: 'old/key.mp4', publicId: 'old-id',
+      url: 'https://cdn.example/old.mp4', filename: 'big.mp4', size: buffer.length,
+      contentType: 'video/mp4', partSize: PART_SIZE, partCount: 2,
+      completedParts: (complete ? [1, 2] : [1]).map(partNumber => ({ partNumber, etag: `etag-${partNumber}` })),
+      createdAt: Date.now() - 25 * 60 * 60 * 1000
+    })
+    return { ...bundle, buffer, storage, fingerprint }
+  }
+
+  const hubError = (status: number, code?: string) => Object.assign(new Error('Upload unavailable'), {
+    response: { status, body: { success: false, code, message: 'Upload unavailable' } }
+  })
+
+  it.each([false, true])('restarts an expired saved upload once (all parts sent: %s)', async complete => {
+    const { ctx, request, buffer, storage, fingerprint } = await staleSession(complete)
+    const uploaded: number[] = []
+    const initiate = vi.fn(() => buildInitiateSuccess(buffer.length))
+    let firstComplete = complete
+    wireRequest(request, {
+      initiate,
+      partUrls: () => { throw hubError(404) },
+      uploadStatus: () => ({ success: true, data: { state: 'awaiting_object' } }),
+      multipartComplete: () => {
+        if (firstComplete) {
+          firstComplete = false
+          throw hubError(404, 'MULTIPART_UPLOAD_NOT_FOUND')
+        }
+        return { success: true }
+      },
+      albumComplete: () => buildAlbumCompleteSuccess(),
+      partPut: partNumber => {
+        uploaded.push(partNumber)
+        return successfulPartPut(partNumber)
+      }
+    })
+    await expect(runMultipartUpload(ctx, { fileName: 'big.mp4', buffer })).resolves.toMatchObject({ imgUrl: 'https://cdn.example/key.jpg' })
+    expect(initiate).toHaveBeenCalledTimes(1)
+    expect(uploaded.sort()).toEqual([1, 2])
+    expect(storage.get(USER_ID, fingerprint)).toBeNull()
+  })
+
+  it('recovers an already uploaded object without starting a second upload', async () => {
+    const { ctx, request, buffer } = await staleSession()
+    const initiate = vi.fn()
+    wireRequest(request, {
+      initiate,
+      partUrls: () => { throw hubError(404) },
+      uploadStatus: () => ({ success: true, data: { state: 'object_uploaded' } }),
+      albumComplete: () => buildAlbumCompleteSuccess()
+    })
+    await expect(runMultipartUpload(ctx, { fileName: 'big.mp4', buffer })).resolves.toMatchObject({ imgUrl: 'https://cdn.example/key.jpg' })
+    expect(initiate).not.toHaveBeenCalled()
+  })
+
+  it('restarts when uploaded temporary bytes remain but their grant expired', async () => {
+    const { ctx, request, buffer } = await staleSession(true)
+    const initiate = vi.fn(() => buildInitiateSuccess(buffer.length))
+    const multipartComplete = vi.fn().mockImplementationOnce(() => { throw hubError(404, 'MULTIPART_UPLOAD_NOT_FOUND') })
+      .mockReturnValue({ success: true })
+    const albumComplete = vi.fn().mockImplementationOnce(() => { throw hubError(409, 'INVALID_REQUEST') })
+      .mockReturnValue(buildAlbumCompleteSuccess())
+    wireRequest(request, {
+      initiate,
+      multipartComplete,
+      albumComplete,
+      uploadStatus: () => ({ success: true, data: { state: 'object_uploaded' } }),
+      partPut: successfulPartPut
+    })
+    await expect(runMultipartUpload(ctx, { fileName: 'big.mp4', buffer })).resolves.toMatchObject({ imgUrl: 'https://cdn.example/key.jpg' })
+    expect(initiate).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the saved session when refreshing part URLs temporarily fails', async () => {
+    const { ctx, request, buffer, storage, fingerprint } = await staleSession()
+    const initiate = vi.fn()
+    wireRequest(request, { initiate, partUrls: () => { throw hubError(503) } })
+    await expect(runMultipartUpload(ctx, { fileName: 'big.mp4', buffer })).rejects.toMatchObject({ status: 503 })
+    expect(initiate).not.toHaveBeenCalled()
+    expect(storage.get(USER_ID, fingerprint)?.uploadId).toBe('stale-upload')
+  })
+
   it('skips already-completed parts and emits resumed=true progress', async () => {
     const { ctx, request } = await createCtx()
     const buffer = makeBuffer(20 * 1024 * 1024) // 3 parts
