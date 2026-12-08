@@ -258,14 +258,11 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
       await execute(async () => await bound(input, async (_source, state, write) => {
         const binding = requireBinding(state)
         if (binding.pending) throw new PageBindingError('pending')
-        const preflight = await getPage<PagePreflight>(api, 'POST', `/${binding.pageId}/preflight`, {})
-        if (preflight.draftVersion !== binding.draftVersion) throw new PageBindingError('conflict')
-        binding.preflight = preflight
+        const { draftVersion, publicationVersion, confirmation, privateAssets } = await getPage<PagePreflight>(api, 'POST', `/${binding.pageId}/preflight`, {})
+        if (draftVersion !== binding.draftVersion) throw new PageBindingError('conflict')
+        binding.preflight = { draftVersion, publicationVersion, confirmation }
         await write(binding)
-        return {
-          id: binding.pageId, draftVersion: preflight.draftVersion, publicationVersion: preflight.publicationVersion,
-          confirmation: preflight.confirmation, privateAssets: preflight.privateAssets
-        }
+        return { id: binding.pageId, ...binding.preflight, privateAssets }
       }))
     })
 

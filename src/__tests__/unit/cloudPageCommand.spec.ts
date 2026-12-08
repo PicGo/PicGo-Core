@@ -1,10 +1,12 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Command } from 'commander'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FileService } from '../../lib/Cloud/services/FileService'
+import { API_BASE_URL } from '../../lib/utils'
 import { registerCloudPageCommand } from '../../plugins/commander/cloud/page'
+import { withPageBinding } from '../../plugins/commander/cloud/page/state'
 import type { IPicGo } from '../../types'
 
 type RequestInput = { url: string; method: string; data?: Record<string, unknown> }
@@ -49,6 +51,7 @@ it('retries a confirmed publication with the same operation key and keeps accoun
   const publicationKeys: string[] = []
   const draftUrl = 'https://portal.example.test/author/editor'
   const previewUrl = 'https://portal.example.test/author/private-preview'
+  const privateAssets = [{ publicId: 'private-file', fileName: 'cover.png', affectedPageCount: 0, affectedPages: [] }]
   let userId = 'account-one'
   let pageId = ''
   request.mockImplementation(async (input) => {
@@ -70,7 +73,7 @@ it('retries a confirmed publication with the same operation key and keeps accoun
       return { success: true, data: { id: pageId, draft: input.data, draftVersion: 1, online: false, publicationVersion: 0, publicUrl: null, draftUrl, previewUrl } }
     }
     if (path === `/api/pages/${pageId}/preflight`) {
-      return { success: true, data: { draftVersion: 1, publicationVersion: 0, confirmation: 'receipt', privateAssets: [] } }
+      return { success: true, data: { draftVersion: 1, publicationVersion: 0, confirmation: 'receipt', privateAssets } }
     }
     if (path === `/api/pages/${pageId}/publish`) {
       publicationKeys.push(String(input.data?.key))
@@ -87,8 +90,13 @@ it('retries a confirmed publication with the same operation key and keeps accoun
   })
   await run('preflight')
   expect(errors).not.toHaveBeenCalled()
-  const receipt = JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).confirmation
+  const preflight = JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))
+  const receipt = preflight.confirmation
   expect(receipt).toBe('receipt')
+  expect(preflight.privateAssets).toEqual(privateAssets)
+  await withPageBinding(directory, `${API_BASE_URL}:${userId}`, await realpath(source), async binding => {
+    expect(binding?.preflight).toEqual({ draftVersion: 1, publicationVersion: 0, confirmation: receipt })
+  })
   await run('publish', '--confirm', receipt)
   expect(publicationKeys).toHaveLength(1)
   expect(errors).toHaveBeenLastCalledWith(new Error('connection dropped after sending publish'))

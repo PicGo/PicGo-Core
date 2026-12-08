@@ -25,7 +25,7 @@ interface PageBinding {
   draftVersion: number
   acknowledgedDraft?: string
   assets: Array<{ path: string; contentHash: string; publicId: string }>
-  preflight?: PagePreflight
+  preflight?: Pick<PagePreflight, 'draftVersion' | 'publicationVersion' | 'confirmation'>
   pending?: PageOperation
   created: boolean
 }
