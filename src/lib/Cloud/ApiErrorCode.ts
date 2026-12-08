@@ -8,6 +8,8 @@ export enum ApiErrorCode {
   MultipartUploadNotFound = 'MULTIPART_UPLOAD_NOT_FOUND',
   ImportDisabled = 'IMPORT_DISABLED',
   PageCountLimit = 'PAGE_COUNT_LIMIT',
+  PageAssetUnavailable = 'PAGE_ASSET_UNAVAILABLE',
+  PageDraftConflict = 'PAGE_DRAFT_CONFLICT',
   PlanIneligible = 'PLAN_INELIGIBLE',
   PlanRequired = 'PLAN_REQUIRED',
   QuotaExceeded = 'QUOTA_EXCEEDED'

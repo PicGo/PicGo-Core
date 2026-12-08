@@ -6,7 +6,7 @@ import type { ILocalesKey } from '../../../../i18n/zh-CN'
 import { ApiErrorCode } from '../../../../lib/Cloud/ApiErrorCode'
 import { AuthRequestClient, getCloudErrorCode, getCloudErrorData, getCloudErrorStatus } from '../../../../lib/Cloud/Request'
 import { FileService } from '../../../../lib/Cloud/services/FileService'
-import { API_BASE_URL, CLOUD_BASE_URL } from '../../../../lib/utils'
+import { API_BASE_URL } from '../../../../lib/utils'
 import type { IPicGo } from '../../../../types'
 import { ensureCloudLogin, printJson } from '../shared'
 import { PageProjectError, readPageProject, type PageProject, type PageSourceInspection } from './project'
@@ -27,8 +27,8 @@ type PageStatus = {
 type PageDetail = PageStatus & {
   draftVersion: number
   draft: PageDraft
-  draftUrl?: string | null
-  previewUrl?: string | null
+  draftUrl: string | null
+  previewUrl: string | null
 }
 
 type SaveOptions = {
@@ -39,13 +39,16 @@ type SaveOptions = {
 }
 
 function draftStatus (page: PageDetail) {
-  const fallback = new URL(`/pages/${encodeURIComponent(page.id)}`, CLOUD_BASE_URL).href
   return {
     id: page.id, online: page.online, publicUrl: page.publicUrl,
-    previewUrl: page.previewUrl ?? `${fallback}/preview`,
-    draftUrl: page.draftUrl ?? fallback,
+    previewUrl: page.previewUrl,
+    draftUrl: page.draftUrl,
     draftTitle: page.draft.title, draftVersion: page.draftVersion, publicationVersion: page.publicationVersion
   }
+}
+
+function reviewedVersion (preflight: Pick<PagePreflight, 'confirmation' | 'draftVersion'>): string {
+  return preflight.confirmation ?? String(preflight.draftVersion)
 }
 
 function digestDraft (draft: PageDraft): string {
@@ -88,37 +91,44 @@ async function savePage (
   }
   const fileService = new FileService(ctx)
   const assets: PageDraft['assets'] = []
+  const known = new Map(binding.assets.map(asset => [asset.path, asset]))
   for (const file of project.files) {
     const buffer = await readFile(file.source)
     const contentHash = hash(buffer)
-    const previous = binding.assets.find((asset) => asset.path === file.path && asset.contentHash === contentHash)
-    let publicId = previous?.publicId
-    if (publicId) {
-      // A saved attachment can have been deleted from the album between runs.
-      try { await api.request({ method: 'GET', url: `/api/v2/album-items/${publicId}` }) } catch (error) {
-        if (getCloudErrorStatus(error) !== 404) throw error
-        publicId = undefined
-      }
-    }
-    if (!publicId) {
-      publicId = await fileService.uploadPrivate({ buffer, fileName: basename(file.source) })
-      binding.assets = binding.assets.filter((asset) => asset.path !== file.path)
-      binding.assets.push({ path: file.path, contentHash, publicId })
+    const previous = known.get(file.path)
+    if (previous?.contentHash === contentHash) {
+      assets.push({ path: file.path, publicId: previous.publicId })
+    } else {
+      const publicId = await fileService.uploadPrivate({ buffer, fileName: basename(file.source) })
+      known.set(file.path, { path: file.path, contentHash, publicId })
+      binding.assets = [...known.values()]
       await write(binding)
+      assets.push({ path: file.path, publicId })
     }
-    assets.push({ path: file.path, publicId })
   }
 
   const draft = { title: project.title, markdown: project.markdown, coverPath: project.coverPath, assets }
   binding.acknowledgedDraft = digestDraft(draft)
   await write(binding)
-  const saved = await getPage<PageDetail>(api, 'PUT', path + '/draft', {
-    ...draft, draftVersion: server.draftVersion, requireCompleteAssets: true
-  })
+  let saved: PageDetail
+  try {
+    saved = await getPage<PageDetail>(api, 'PUT', path + '/draft', {
+      ...draft, draftVersion: server.draftVersion, requireCompleteAssets: true
+    })
+  } catch (error) {
+    const details = getCloudErrorData(error)?.details as { paths?: string[] } | undefined
+    if (getCloudErrorCode(error) === ApiErrorCode.PageAssetUnavailable && Array.isArray(details?.paths)) {
+      const unavailable = new Set(details.paths)
+      binding.assets = binding.assets.filter(({ path }) => !unavailable.has(path))
+      await write(binding)
+    }
+    throw error
+  }
   binding.acknowledgedDraft = digestDraft(saved.draft)
   binding.draftVersion = saved.draftVersion
   delete binding.preflight
-  binding.assets = binding.assets.filter((asset) => assets.some(({ path, publicId }) => path === asset.path && publicId === asset.publicId))
+  const savedIds = new Map(saved.draft.assets.map(({ path, publicId }) => [path, publicId]))
+  binding.assets = binding.assets.filter(({ path, publicId }) => savedIds.get(path) === publicId)
   await write(binding)
   return draftStatus(saved)
 }
@@ -170,7 +180,7 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
         : error instanceof PageBindingError
           ? translate(bindingKeys[error.issue], error.path)
           : code === ApiErrorCode.PageCountLimit ? translate('CLOUD_PAGE_COUNT_LIMIT')
-            : code === 'PAGE_DRAFT_CONFLICT' ? translate('CLOUD_PAGE_CONFLICT') : fallback
+            : code === ApiErrorCode.PageDraftConflict ? translate('CLOUD_PAGE_CONFLICT') : fallback
       const errorCode = error instanceof PageProjectError ? projectKeys[error.issue]
         : error instanceof PageBindingError ? bindingKeys[error.issue] : code || 'CLOUD_PAGE_FAILED'
       console.error(JSON.stringify({ error: { code: errorCode, message, details: getCloudErrorData(error)?.details } }))
@@ -250,32 +260,31 @@ function registerCloudPageCommand (ctx: IPicGo, cloud: Command): void {
         if (binding.pending) throw new PageBindingError('pending')
         const preflight = await getPage<PagePreflight>(api, 'POST', `/${binding.pageId}/preflight`, {})
         if (preflight.draftVersion !== binding.draftVersion) throw new PageBindingError('conflict')
-        const confirmationId = randomUUID()
-        binding.preflight = { ...preflight, confirmationId }
+        binding.preflight = preflight
         await write(binding)
         return {
           id: binding.pageId, draftVersion: preflight.draftVersion, publicationVersion: preflight.publicationVersion,
-          confirmationId, privateAssets: preflight.privateAssets, requiresConfirmation: true
+          confirmation: preflight.confirmation, privateAssets: preflight.privateAssets
         }
       }))
     })
 
   page.command('publish').argument('<markdown>').description('publish the saved draft reviewed with preflight')
-    .option('--confirm [id]', 'supply the confirmationId from the reviewed preflight')
+    .option('--confirm [value]', 'supply the confirmation from Hub, or draftVersion if confirmation is null')
     .action(async (input: string, options: { confirm?: string | true }) => {
       await execute(async () => await bound(input, async (_source, state, write) => {
         const binding = requireBinding(state)
         if (!options.confirm) throw new PageBindingError('confirm')
         if (binding.pending) {
           if (binding.pending.action !== 'publish') throw new PageBindingError('pending')
-          if (options.confirm !== binding.pending.key) throw new PageBindingError('confirm')
+          if (options.confirm !== reviewedVersion(binding.pending)) throw new PageBindingError('confirm')
           return await runPublication(api, binding, binding.pending, write)
         }
         const prepared = binding.preflight
         if (!prepared) throw new PageBindingError('preflight')
-        if (typeof options.confirm !== 'string' || options.confirm !== prepared.confirmationId) throw new PageBindingError('confirm')
+        if (options.confirm !== reviewedVersion(prepared)) throw new PageBindingError('confirm')
         return await runPublication(api, binding, {
-          action: 'publish', key: options.confirm, draftVersion: prepared.draftVersion,
+          action: 'publish', key: randomUUID(), draftVersion: prepared.draftVersion,
           publicationVersion: prepared.publicationVersion, confirmation: prepared.confirmation
         }, write)
       }))

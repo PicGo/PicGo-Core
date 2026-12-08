@@ -62,7 +62,7 @@ export const ZH_TW: ILocales = {
   CLOUD_PAGE_CONFLICT: '雲端草稿已變更。請先在 Portal 檢查差異，再使用 --replace-cloud-draft。',
   CLOUD_PAGE_COUNT_LIMIT: '已達 PicGo Cloud 頁面數量上限。刪除一個頁面或升級方案後即可新增，本機檔案已保留。',
   CLOUD_PAGE_PREFLIGHT: '請執行 preflight 並檢查已儲存的草稿，再發佈。',
-  CLOUD_PAGE_CONFIRM: '發佈時將已審閱的 confirmationId 傳給 --confirm，撤回時傳入 status 顯示的 publicationVersion。',
+  CLOUD_PAGE_CONFIRM: '發佈時將預檢傳回並已審閱的 confirmation 或 draftVersion 傳給 --confirm。撤回時傳入 status 顯示的 publicationVersion。',
   CLOUD_PAGE_PENDING: '有發佈或撤回正在等待結果。請重試相同命令查看結果。',
   CLOUD_PAGE_FAILED: '頁面操作未完成。',
   CLOUD_COMMAND_LOGIN_HINT: '請先執行 `picgo login`（或 `picgo cloud login`）後再重試。',

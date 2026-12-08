@@ -62,7 +62,7 @@ export const EN: ILocales = {
   CLOUD_PAGE_CONFLICT: 'The cloud draft changed. Review it in the Portal before using --replace-cloud-draft.',
   CLOUD_PAGE_COUNT_LIMIT: 'Your PicGo Cloud account has reached its page limit. Delete a page or upgrade your plan to add another. Your local files are still available.',
   CLOUD_PAGE_PREFLIGHT: 'Run preflight and review the saved draft before publishing.',
-  CLOUD_PAGE_CONFIRM: 'Pass the reviewed confirmationId from preflight to publish --confirm, or the publicationVersion from status to withdraw --confirm.',
+  CLOUD_PAGE_CONFIRM: 'For publish, pass the reviewed confirmation or draftVersion from preflight to --confirm. For withdraw, pass publicationVersion from status.',
   CLOUD_PAGE_PENDING: 'A publication or withdrawal is pending. Retry the same action to learn its result.',
   CLOUD_PAGE_FAILED: 'Could not complete the Page command.',
   CLOUD_COMMAND_LOGIN_HINT: 'Run `picgo login` (or `picgo cloud login`) and try again.',

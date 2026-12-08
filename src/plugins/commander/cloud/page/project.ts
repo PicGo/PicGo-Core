@@ -84,7 +84,7 @@ const readPageProject = async (
   const coverPath = options.cover ? options.cover.split(sep).join('/').replace(/^\.\//, '') : null
   if (coverPath) await resolveProjectFile(root, coverPath, 'asset')
   const { suggestedTitle, assetPaths } = await inspectSource({ markdown, coverPath })
-  const title = (options.title?.trim() || suggestedTitle).slice(0, 240)
+  const title = options.title?.trim() || suggestedTitle
   const files = await Promise.all(assetPaths.map(async path => ({
     path, source: await resolveProjectFile(root, path, 'asset')
   })))

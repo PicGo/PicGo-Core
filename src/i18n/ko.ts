@@ -62,7 +62,7 @@ export const KO: ILocales = {
   CLOUD_PAGE_CONFLICT: '클라우드 초안이 바뀌었습니다. Portal에서 확인한 뒤 --replace-cloud-draft를 사용하세요.',
   CLOUD_PAGE_COUNT_LIMIT: 'PicGo Cloud 페이지 수 한도에 도달했습니다. 페이지를 삭제하거나 요금제를 업그레이드하세요. 로컬 파일은 그대로 사용할 수 있습니다.',
   CLOUD_PAGE_PREFLIGHT: '게시 전에 preflight를 실행하고 저장한 초안을 확인해 주세요.',
-  CLOUD_PAGE_CONFIRM: '게시할 때는 확인한 confirmationId를, 게시 취소 시에는 status의 publicationVersion을 --confirm에 지정하세요.',
+  CLOUD_PAGE_CONFIRM: '게시할 때는 preflight에서 확인한 confirmation 또는 draftVersion을 --confirm에 지정하세요. 게시를 취소할 때는 status의 publicationVersion을 지정하세요.',
   CLOUD_PAGE_PENDING: '게시 또는 게시 취소 결과를 확인하려면 같은 명령을 다시 실행하세요.',
   CLOUD_PAGE_FAILED: '페이지 작업을 완료할 수 없습니다.',
   CLOUD_COMMAND_LOGIN_HINT: '`picgo login`(또는 `picgo cloud login`)을 실행한 후 다시 시도해 주세요.',

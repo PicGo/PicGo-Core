@@ -98,10 +98,10 @@ Open the returned `previewUrl` in the browser with the same PicGo Cloud account 
 
 ```sh
 picgo cloud page preflight ./update.md
-picgo cloud page publish ./update.md --confirm <confirmationId>
+picgo cloud page publish ./update.md --confirm <confirmation-or-draftVersion>
 ```
 
-Use `publish --confirm <confirmationId>` after reviewing the disclosure list from `preflight`. Run `status` with the same file to see the saved `draftTitle`, draft version and Page link. Publishing uses that saved draft even if the local Markdown has newer edits. To publish local changes, run `save` and `preflight` again. The Page keeps its link. Use `withdraw ./update.md --confirm <publicationVersion>` with the version shown by `status` to take it offline. After moving a file, run `picgo cloud page bind ./update.md --page <pageId>` to reconnect it without changing the draft. After an interrupted request, `status` shows the pending operation key. To stop retrying it, run `status ./update.md --forget-pending <key>`. This clears the local retry and leaves any completed server action in place.
+After reviewing the disclosure list, pass the `confirmation` returned by `preflight` to `publish --confirm`. If `confirmation` is `null`, pass the returned `draftVersion`. Run `status` with the same file to see the saved `draftTitle`, draft version and Page link. Publishing uses that saved draft even if the local Markdown has newer edits. To publish local changes, run `save` and `preflight` again. The Page keeps its link. Use `withdraw ./update.md --confirm <publicationVersion>` with the version shown by `status` to take it offline. After moving a file, run `picgo cloud page bind ./update.md --page <pageId>` to reconnect it without changing the draft. If Hub reports unavailable attachments, review the listed paths and run `save` again to refresh those local file bindings. After an interrupted request, `status` shows the pending operation key. To stop retrying it, run `status ./update.md --forget-pending <key>`. This clears the local retry and leaves any completed server action in place.
 
 PicGo stores the project binding under its local configuration directory and scopes it to the Cloud account. A subsequent save checks the version last saved by this project. Use `--replace-cloud-draft` after reviewing separate Portal edits, or `--new-page` to start a separate Page.
 

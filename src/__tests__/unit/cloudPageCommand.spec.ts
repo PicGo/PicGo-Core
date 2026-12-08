@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Command } from 'commander'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { CLOUD_BASE_URL } from '../../lib/utils'
+import { FileService } from '../../lib/Cloud/services/FileService'
 import { registerCloudPageCommand } from '../../plugins/commander/cloud/page'
 import type { IPicGo } from '../../types'
 
@@ -47,6 +47,8 @@ async function run (action: string, ...options: string[]) {
 
 it('retries a confirmed publication with the same operation key and keeps account bindings separate', async () => {
   const publicationKeys: string[] = []
+  const draftUrl = 'https://portal.example.test/author/editor'
+  const previewUrl = 'https://portal.example.test/author/private-preview'
   let userId = 'account-one'
   let pageId = ''
   request.mockImplementation(async (input) => {
@@ -61,11 +63,11 @@ it('retries a confirmed publication with the same operation key and keeps accoun
       return { success: true, data: { id: pageId, draftVersion: 0, draft: { title: '', markdown: '', coverPath: null, assets: [] } } }
     }
     if (path === `/api/pages/${pageId}` && input.method === 'GET') {
-      return { success: true, data: { id: pageId, draftVersion: 1, draft: { title: 'Release notes' }, publicationVersion: 0, online: false } }
+      return { success: true, data: { id: pageId, draftVersion: 1, draft: { title: 'Release notes' }, publicationVersion: 0, online: false, draftUrl, previewUrl } }
     }
     if (path === `/api/pages/${pageId}/draft`) {
       expect(input.data).toMatchObject({ draftVersion: 0, requireCompleteAssets: true })
-      return { success: true, data: { id: pageId, draft: input.data, draftVersion: 1, online: false, publicationVersion: 0, publicUrl: null } }
+      return { success: true, data: { id: pageId, draft: input.data, draftVersion: 1, online: false, publicationVersion: 0, publicUrl: null, draftUrl, previewUrl } }
     }
     if (path === `/api/pages/${pageId}/preflight`) {
       return { success: true, data: { draftVersion: 1, publicationVersion: 0, confirmation: 'receipt', privateAssets: [] } }
@@ -80,20 +82,21 @@ it('retries a confirmed publication with the same operation key and keeps accoun
   })
 
   await run('save')
-  const draftUrl = new URL(`/pages/${pageId}`, CLOUD_BASE_URL).href
   expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({
-    id: pageId, online: false, publicUrl: null, draftUrl, previewUrl: `${draftUrl}/preview`
+    id: pageId, online: false, publicUrl: null, draftUrl, previewUrl
   })
   await run('preflight')
   expect(errors).not.toHaveBeenCalled()
-  const receipt = JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).confirmationId
+  const receipt = JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).confirmation
+  expect(receipt).toBe('receipt')
   await run('publish', '--confirm', receipt)
   expect(publicationKeys).toHaveLength(1)
   expect(errors).toHaveBeenLastCalledWith(new Error('connection dropped after sending publish'))
   await run('status')
   expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({
-    pending: { key: receipt }, draftUrl, previewUrl: `${draftUrl}/preview`
+    pending: { key: publicationKeys[0] }, draftUrl, previewUrl
   })
+  expect(publicationKeys[0]).not.toBe(receipt)
   await run('status', '--forget-pending', 'stale-key')
   expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_PENDING'))
   await run('publish', '--confirm', receipt)
@@ -146,6 +149,48 @@ it('keeps the original page binding when a new page is rejected at the page limi
   expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ id: created.id, draftVersion: 1, ...links })
 })
 
+it('reuses unchanged files and lets Hub identify which saved bindings to refresh', async () => {
+  const path = 'photo.png'
+  const markdown = `![Photo](./${path})`
+  await writeFile(source, markdown)
+  await writeFile(join(directory, path), 'image fixture')
+  const upload = vi.spyOn(FileService.prototype, 'uploadPrivate')
+    .mockResolvedValueOnce('old-asset').mockResolvedValueOnce('new-asset')
+  let id = ''
+  let draftVersion = 0
+  let draft: Record<string, unknown> = { title: '', markdown: '', coverPath: null, assets: [] }
+  let unavailable = false
+  request.mockImplementation(async ({ method, url, data }) => {
+    const endpoint = new URL(url).pathname
+    if (endpoint === '/api/profile/me') return { success: true, user: { id: 'author' } }
+    if (endpoint === '/api/pages/inspect-source') return { success: true, data: { suggestedTitle: '', assetPaths: [path] } }
+    if (method === 'POST' && endpoint === '/api/pages') id = String(data?.id)
+    else if (method === 'PUT' && endpoint === `/api/pages/${id}/draft`) {
+      if (unavailable) throw { response: { status: 409, body: {
+        code: 'PAGE_ASSET_UNAVAILABLE', message: 'Asset unavailable', details: { paths: [path] }
+      } } }
+      draft = data ?? draft
+      draftVersion++
+    } else if (method !== 'GET' || endpoint !== `/api/pages/${id}`) throw new Error(`Unexpected request: ${method} ${endpoint}`)
+    return { success: true, data: { id, draft, draftVersion, publicationVersion: 0, online: false, draftUrl: null, previewUrl: null } }
+  })
+
+  await run('save')
+  await run('save')
+  expect(upload).toHaveBeenCalledTimes(1)
+  expect(errors).not.toHaveBeenCalled()
+  expect(request.mock.calls.some(([{ url }]) => url.includes('/album-items/'))).toBe(false)
+
+  unavailable = true
+  await run('save')
+  expect(upload).toHaveBeenCalledTimes(1)
+  expect(errors).toHaveBeenLastCalledWith(new Error('Asset unavailable'))
+  unavailable = false
+  await run('save')
+  expect(upload).toHaveBeenCalledTimes(2)
+  expect(draft.assets).toEqual([{ path, publicId: 'new-asset' }])
+})
+
 it('requires a current preflight and explicit confirmation for a text-only page and its withdrawal', async () => {
   let pageId = ''
   let draftVersion = 0
@@ -175,13 +220,15 @@ it('requires a current preflight and explicit confirmation for a text-only page 
     }
     const draft = { title: markdown.replace(/^# /, ''), markdown, coverPath: null, assets: [] }
     const online = publish.mock.calls.length > 0 && withdraw.mock.calls.length === 0
-    return { success: true, data: { id: pageId, draft, draftVersion, online, publicationVersion: publish.mock.calls.length } }
+    return { success: true, data: { id: pageId, draft, draftVersion, online, publicationVersion: publish.mock.calls.length, draftUrl: null, previewUrl: null } }
   })
 
   await run('save')
+  expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ draftUrl: null, previewUrl: null })
   await run('publish', '--confirm')
   expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_PREFLIGHT'))
   await run('preflight')
+  const reviewed = String(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).draftVersion)
   await run('publish')
   expect(errors).toHaveBeenLastCalledWith(new Error('CLOUD_PAGE_CONFIRM'))
   expect(publish).not.toHaveBeenCalled()
@@ -199,9 +246,7 @@ it('requires a current preflight and explicit confirmation for a text-only page 
     draftTitle: 'Revised release notes', draftVersion: 2
   })
   await run('preflight')
-  const reviewed = JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).confirmationId
-  await run('preflight')
-  const fresh = JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).confirmationId
+  const fresh = String(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0])).draftVersion)
   await run('publish', '--confirm', reviewed)
   expect(publish).not.toHaveBeenCalled()
   await run('publish', '--confirm', fresh)
