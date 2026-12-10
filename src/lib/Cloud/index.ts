@@ -5,6 +5,7 @@ import { UserService } from './services/UserService'
 import { AlbumService } from './services/AlbumService'
 import { BillingService } from './services/BillingService'
 import { MultipartUploadService } from './services/multipart/MultipartUploadService'
+import { PageService } from './services/page/PageService'
 import type { ILocalesKey } from '../../i18n/zh-CN'
 import { createCloudServiceError, getCloudErrorMessage, getCloudErrorStatus } from './Request'
 import { ApiErrorCode } from './ApiErrorCode'
@@ -16,6 +17,7 @@ class CloudManager implements ICloudManager {
   private readonly billingService: BillingService
   private albumService?: AlbumService
   private uploaderService?: MultipartUploadService
+  private pageService?: PageService
   private userInfoCache: ICloudUserInfo | null | undefined
   private userInfoPromise?: Promise<ICloudUserInfo | null>
 
@@ -42,6 +44,14 @@ class CloudManager implements ICloudManager {
     }
 
     return this.uploaderService
+  }
+
+  get page (): PageService {
+    if (!this.pageService) {
+      this.pageService = new PageService(this.ctx)
+    }
+
+    return this.pageService
   }
 
   async login (token?: string): Promise<void> {

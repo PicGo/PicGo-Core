@@ -2,6 +2,9 @@ import { Command } from 'commander'
 import { Inquirer } from 'inquirer'
 import { IRequestPromiseOptions } from './oldRequest'
 import type { Env, Handler, Hono, MiddlewareHandler } from 'hono'
+import type { ICloudPageManager } from './page'
+
+export * from './page'
 
 /**
  * Type definition for the plugin router setup callback.
@@ -60,6 +63,8 @@ export interface ICloudManager {
   disposeLoginFlow: () => void
   album: ICloudAlbumManager
   uploader: ICloudUploaderManager
+  /** Markdown page workflow: scan, upload with the current uploader, save, preview, publish. */
+  page: ICloudPageManager
   getUserInfo: () => Promise<ICloudUserInfo | null>
   refreshUserInfo: () => Promise<ICloudUserInfo | null>
   setAutoImport: (autoImport: boolean) => Promise<ICloudUserInfo>

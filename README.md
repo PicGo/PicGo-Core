@@ -259,6 +259,41 @@ The `--format json` output is a single line, e.g.:
 {"status":"logged_in","loggedIn":true,"user":"someone","plan":1}
 ```
 
+#### Publish Markdown as a PicGo Cloud Page
+
+> Pages are in limited preview. Accounts without access get the `PAGE_AUTHORING_DISABLED` error.
+
+`picgo cloud page save` scans a local Markdown file for the local files it references, uploads them with your current uploader (the same pipeline as `picgo upload`, so plugins and transformers apply), replaces the references with the returned URLs and saves the result as a private page draft. The original file is never modified.
+
+```bash
+picgo cloud login
+
+# See what would be uploaded, without uploading
+picgo cloud page scan ./post.md
+
+# Upload after confirming the list, save the draft and open its preview
+picgo cloud page save ./post.md --cover ./cover.png --open
+
+# Publish the saved draft, or take it offline again
+picgo cloud page publish ./post.md
+picgo cloud page withdraw ./post.md
+
+# Page state, preview/editor/public URLs and pending operations
+picgo cloud page status ./post.md
+picgo cloud page list
+```
+
+Found references: `![alt](path "title")` (also `<path with spaces>`), reference images `![alt][ref]` with `[ref]: path`, links to audio or video files alone in their paragraph (`[clip](./clip.mp4)`), and the `src` of HTML `<img>`, `<video>`, `<audio>` and `<source>` tags. Code blocks, inline code, HTML comments and front matter are skipped. Paths are resolved relative to the Markdown file; absolute paths, Windows paths and `file://` URLs also work, and `%20`-style encoding is decoded. Only image, video and audio files are uploaded. Missing files and files you did not approve keep their local path, and so do files whose upload failed: the page is still saved and the failures are listed (exit code 1).
+
+- Results are JSON on stdout. The file list, prompts and progress go to stderr. Errors print `{"error":{"code","message","details"}}` on stderr with exit code 1.
+- `save` and `publish` ask for confirmation. Pass `--yes` to skip it; without a terminal, `--yes` is required.
+- `--cover <file-or-url>` takes a URL or a file path relative to the current directory; a local cover is uploaded like the other files. `--no-cover` removes it.
+- `--uploader`, `--configName` and `--configId` pick another uploader configuration, as in `picgo upload`.
+- Uploads are cached by file content and uploader configuration, so unchanged files are not uploaded again. Switching or reconfiguring the uploader uploads them again; `--force-upload` always does.
+- A copy of the rewritten Markdown is written next to the original as `<name>.picgo.md`. Set `settings.picgoCloud.pageLocalCopy` to `false` in the config file to turn it off (the PicGo app uses the same key), or pass `--no-local-copy` / `--local-copy` for one run.
+- The file is bound to its page per PicGo Cloud account. `save` refuses to overwrite a draft that was edited elsewhere (use `--replace-cloud-draft` after reviewing it), and `publish` refuses a draft that changed elsewhere or a Markdown file that changed after the last save (`--ignore-local-changes` publishes the saved draft anyway). `--new-page` saves as a new page; `bind <md> --page <id>` connects a moved file to an existing page.
+- An interrupted publish or withdraw is retried with the same request key when you run the command again. `status --forget-pending <key>` drops it locally.
+
 #### Inspect current module config
 
 Use `picgo get` to read the currently selected picgo modules. Each subcommand supports `--format pretty|json` (defaults to `pretty`).
@@ -393,6 +428,37 @@ try {
 ```
 
 Invalid upload options reject the upload promise before processing inputs. Error codes are `INVALID_UPLOAD_OPTION`, `UNKNOWN_UPLOADER`, `UPLOAD_CONFIG_NOT_FOUND`, and `UPLOAD_CONFIG_AMBIGUOUS`. Temporary `setConfig`/`unsetConfig` calls on a scoped upload context affect that upload only; explicit `saveConfig`/`removeConfig` calls remain persistent. Existing SDK calls without upload options keep their behavior.
+
+#### Cloud Page API
+
+`picgo.cloud.page` exposes the same workflow without printing or prompting, for apps that show their own confirmation UI:
+
+```js
+import { PicGo, PageError, PageErrorCode, PageFileStatus, IBuildInEvent } from 'picgo'
+
+const picgo = new PicGo()
+picgo.on(IBuildInEvent.CLOUD_PAGE_UPLOAD_PROGRESS, (progress) => {
+  console.log(progress.index, progress.total, progress.stage, progress.file.displayPath)
+})
+
+const scan = await picgo.cloud.page.scan('/notes/post.md', { cover: '/notes/cover.png' })
+const ready = scan.files.filter(file => file.status === PageFileStatus.Ready)
+// ...let the user confirm `ready`, then:
+try {
+  const result = await picgo.cloud.page.save('/notes/post.md', {
+    approvedFiles: ready.map(file => file.path),
+    cover: '/notes/cover.png'
+  })
+  console.log(result.page.previewUrl, result.uploaded, result.failed, result.localCopyPath)
+  await picgo.cloud.page.publish('/notes/post.md', { expectedDraftVersion: result.page.draftVersion })
+} catch (error) {
+  if (error instanceof PageError && error.code === PageErrorCode.DraftConflict) {
+    // the draft was edited elsewhere
+  }
+}
+```
+
+`approvedFiles` may also be a callback that receives the scan made by `save` and returns the approved paths, or `false` to cancel. Other methods: `getAccess`, `getStatus`, `forgetPending`, `bind`, `withdraw`, `list` and `get`.
 
 ## Development
 

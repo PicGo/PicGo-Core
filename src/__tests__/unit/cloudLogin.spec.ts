@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ICloudManager, ICommander, IPicGo } from '../../types'
+import type { ICloudManager, ICloudPageManager, ICommander, IPicGo } from '../../types'
 import { CloudManager } from '../../lib/Cloud'
 import { logout as logoutCommand } from '../../plugins/commander/logout'
 
@@ -548,6 +548,7 @@ describe('logout command', () => {
         listPending: () => [],
         removePending: () => {}
       },
+      page: {} as ICloudPageManager,
       login: async () => {},
       logout: () => {
         throw error
