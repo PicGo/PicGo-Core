@@ -5,6 +5,9 @@ export enum ApiErrorCode {
   DuplicateId = 'DUPLICATE_ID',
   GraceRestricted = 'GRACE_RESTRICTED',
   ImportDisabled = 'IMPORT_DISABLED',
+  InvalidRequest = 'INVALID_REQUEST',
+  MultipartUploadNotFound = 'MULTIPART_UPLOAD_NOT_FOUND',
+  NotFound = 'NOT_FOUND',
   PlanIneligible = 'PLAN_INELIGIBLE',
   PlanRequired = 'PLAN_REQUIRED',
   QuotaExceeded = 'QUOTA_EXCEEDED'

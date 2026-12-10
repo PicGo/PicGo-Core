@@ -1,3 +1,56 @@
+## :tada: 3.2.2 (2026-12-04)
+
+
+### :sparkles: Features
+
+* **i18n:** add Arabic (ar) translation ([#211](https://github.com/PicGo/PicGo-Core/issues/211)) ([7e7d89c](https://github.com/PicGo/PicGo-Core/commit/7e7d89c))
+
+
+### :bug: Bug Fixes
+
+* **request:** support the form option of the old request lib ([#212](https://github.com/PicGo/PicGo-Core/issues/212)) ([98f53a4](https://github.com/PicGo/PicGo-Core/commit/98f53a4)), closes [Molunerfinn/PicGo#1473](https://github.com/Molunerfinn/PicGo/issues/1473)
+
+
+### :package: Chore
+
+* **ci:** upgrade actions to node24 and run tests on pull requests ([#209](https://github.com/PicGo/PicGo-Core/issues/209)) ([2dd3fc4](https://github.com/PicGo/PicGo-Core/commit/2dd3fc4))
+
+
+
+## :tada: 3.2.1 (2026-12-02)
+
+
+### :bug: Bug Fixes
+
+* **core:** keep full plugin name when removing version ([#208](https://github.com/PicGo/PicGo-Core/issues/208)) ([e266d49](https://github.com/PicGo/PicGo-Core/commit/e266d49)), closes [#206](https://github.com/PicGo/PicGo-Core/issues/206)
+
+
+### :package: Chore
+
+* **ci:** auto assign new issues and PRs to maintainer ([#207](https://github.com/PicGo/PicGo-Core/issues/207)) ([3954661](https://github.com/PicGo/PicGo-Core/commit/3954661))
+
+
+
+# :tada: 3.2.0 (2026-10-19)
+
+
+### :sparkles: Features
+
+* **cloud:** expose stacked redemption terms in billing overview ([#205](https://github.com/PicGo/PicGo-Core/issues/205)) ([23ca758](https://github.com/PicGo/PicGo-Core/commit/23ca758))
+
+
+### :package: Chore
+
+* bump node version to 24 ([a510cec](https://github.com/PicGo/PicGo-Core/commit/a510cec))
+
+
+### :pencil: Documentation
+
+* prefix sponsor descriptions with brand names ([c1ffec3](https://github.com/PicGo/PicGo-Core/commit/c1ffec3))
+* update sponsor table with Modelflare and Castaly ([c4f1d8d](https://github.com/PicGo/PicGo-Core/commit/c4f1d8d))
+
+
+
 # :tada: 3.1.0 (2026-09-22)
 
 
