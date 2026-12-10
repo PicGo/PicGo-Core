@@ -258,7 +258,7 @@ class PageService implements ICloudPageManager {
         uploader: options.uploader,
         configName: options.configName,
         configId: options.configId
-      })
+      }, access.userId)
       const approved = await this.resolveApproval(scanned.scan, options.approvedFiles)
 
       // Create or read the page before uploading so a conflict fails before any upload.
@@ -444,9 +444,9 @@ class PageService implements ICloudPageManager {
   // ---------------------------------------------------------------------------------------------------------------
   // Local scan and upload
 
-  private async scanSource (markdownPath: string, options: IPageScanOptions): Promise<IScannedSource> {
+  private async scanSource (markdownPath: string, options: IPageScanOptions, cloudUserId?: string): Promise<IScannedSource> {
     const source = await this.readSource(markdownPath)
-    const identity = this.resolveUploaderIdentity(options)
+    const identity = await this.resolveUploaderIdentity(options, cloudUserId)
     const { references, suggestedTitle } = scanMarkdown(source.text)
     const files = new Map<string, IPageLocalFile>()
     const referencesByFile = new Map<string, IMarkdownReference[]>()
@@ -632,7 +632,12 @@ class PageService implements ICloudPageManager {
     return message.replace(/\s*\n\s*/g, ' ').trim() || this.ctx.i18n.translate<ILocalesKey>('CLOUD_PAGE_UPLOAD_NO_RESULT')
   }
 
-  private resolveUploaderIdentity (options: UploadOption): IUploaderIdentity {
+  /**
+   * `cloudUserId` is the signed-in PicGo Cloud account (`undefined`: look it up when needed). It only joins the key for
+   * the PicGo Cloud uploader: Hub accepts references to the author's own media only, so another account's URLs must
+   * not be reused. Keys of other uploaders do not depend on it.
+   */
+  private async resolveUploaderIdentity (options: UploadOption, cloudUserId: string | null | undefined): Promise<IUploaderIdentity> {
     const option: UploadOption | undefined = options.uploader || options.configName || options.configId
       ? { uploader: options.uploader, configName: options.configName, configId: options.configId }
       : undefined
@@ -652,14 +657,25 @@ class PageService implements ICloudPageManager {
     const values = Object.fromEntries(Object.entries(config ?? {}).filter(([key]) => !key.startsWith('_')))
     const configId = typeof config?._id === 'string' ? config._id : null
     const configName = typeof config?._configName === 'string' ? config._configName : null
-    const key = sha256(stableStringify([
+    const parts: unknown[] = [
       type,
       configId,
       values,
       this.ctx.getConfig<string | undefined>('picBed.transformer') ?? 'path',
       this.ctx.getConfig<unknown>('settings.urlRewrite.rules') ?? null
-    ]))
+    ]
+    if (type === PICGO_CLOUD) parts.push({ cloudUserId: cloudUserId === undefined ? await this.findCloudUserId() : cloudUserId })
+    const key = sha256(stableStringify(parts))
     return { info: { type, configId, configName }, key, option }
+  }
+
+  /** The signed-in Cloud user, or `null` when signed out or unreachable (scan works offline). */
+  private async findCloudUserId (): Promise<string | null> {
+    try {
+      return (await this.getAccess()).userId
+    } catch {
+      return null
+    }
   }
 
   private async readSource (markdownPath: string): Promise<ISource> {

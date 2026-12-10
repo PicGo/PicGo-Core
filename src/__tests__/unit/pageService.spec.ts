@@ -233,6 +233,42 @@ describe('save', () => {
     expect(fake.upload).toHaveBeenCalledTimes(12)
   })
 
+  it('keys the PicGo Cloud cache by the signed-in Cloud account', async () => {
+    const fake = setup({ config: { 'picBed.uploader': 'picgo-cloud' } })
+    const approved = await approveAll(fake)
+    await fake.page.save(markdownPath, { approvedFiles: approved })
+    expect(fake.upload).toHaveBeenCalledTimes(3)
+
+    // Same account, same files and uploader configuration: cache hit.
+    expect((await fake.page.scan(markdownPath)).files.filter(file => file.cachedUrl !== null)).toHaveLength(3)
+    const again = await fake.page.save(markdownPath, { approvedFiles: approved })
+    expect(fake.upload).toHaveBeenCalledTimes(3)
+    expect(again.cached).toHaveLength(3)
+
+    // Another Cloud account must not reuse the first account's media URLs.
+    hub.userId = 'user-2'
+    expect((await fake.page.scan(markdownPath)).files.every(file => file.cachedUrl === null)).toBe(true)
+    const other = await fake.page.save(markdownPath, { approvedFiles: approved })
+    expect(fake.upload).toHaveBeenCalledTimes(6)
+    expect(other.uploaded).toHaveLength(3)
+    expect(other.cached).toEqual([])
+
+    // Switching back finds the first account's entries again.
+    hub.userId = 'user-1'
+    await fake.page.save(markdownPath, { approvedFiles: approved })
+    expect(fake.upload).toHaveBeenCalledTimes(6)
+  })
+
+  it('does not tie other uploaders to the Cloud account', async () => {
+    const fake = setup()
+    const approved = await approveAll(fake)
+    await fake.page.save(markdownPath, { approvedFiles: approved })
+    hub.userId = 'user-2'
+    const result = await fake.page.save(markdownPath, { approvedFiles: approved })
+    expect(fake.upload).toHaveBeenCalledTimes(3)
+    expect(result.cached).toHaveLength(3)
+  })
+
   it('uploads identical content once within a save', async () => {
     await writeFile(path.join(directory, 'img', 'copy.png'), 'shot')
     await writeFile(markdownPath, '![a](img/shot.png) ![b](img/copy.png)')
