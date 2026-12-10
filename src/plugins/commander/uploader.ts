@@ -264,7 +264,7 @@ export const uploader: IPlugin = {
             types = [type]
           }
           if (isJson) {
-            // json 模式只许输出一行可 JSON.parse 的内容，用裸 console.log，不走 ctx.log。
+            // json mode must print exactly one JSON.parse-able line, so use console.log directly instead of ctx.log.
             console.log(JSON.stringify(buildListJson(ctx, types)))
             return
           }
