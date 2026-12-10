@@ -115,7 +115,7 @@ export class PluginLoader implements IPluginLoader {
     this.ctx.helper.beforeUploadPlugins.unregister(name)
     this.ctx.helper.afterUploadPlugins.unregister(name)
     this.ctx.helper.afterFinishPlugins.unregister(name)
-    this.ctx.helper.pageReferenceScanner.unregister(name)
+    this.ctx.cloud.page.referenceScanners.unregisterPlugin(name)
     this.ctx.cmd.unregister(name)
     this.ctx.removeConfig('picgoPlugins', name)
   }

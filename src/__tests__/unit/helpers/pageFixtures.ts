@@ -2,7 +2,6 @@ import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { vi } from 'vitest'
 import { PageService } from '../../../lib/Cloud/services/page/PageService'
-import { PageReferenceScanners } from '../../../lib/Cloud/services/page/referenceScanners'
 import type { IImgInfo, IPicGo } from '../../../types'
 import { IBuildInEvent } from '../../../utils/enum'
 
@@ -186,8 +185,7 @@ const createFakeContext = (options: IFakeContextOptions): IFakeContext => {
     on: emitter.on.bind(emitter),
     off: emitter.off.bind(emitter),
     emit: emitter.emit.bind(emitter),
-    openUrl: vi.fn(async () => undefined),
-    helper: { pageReferenceScanner: new PageReferenceScanners() }
+    openUrl: vi.fn(async () => undefined)
   } as unknown as IPicGo
   const upload = vi.fn(async (input: string[] = []): Promise<IImgInfo[]> => {
     const file = input[0]

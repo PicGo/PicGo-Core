@@ -28,7 +28,6 @@ import type {
   IPagePublicationResult,
   IPagePublishOptions,
   IPageReference,
-  IPageReferenceScannerRegistry,
   IPageSaveOptions,
   IPageSaveResult,
   IPageScanOptions,
@@ -228,7 +227,8 @@ const getLocalCopyPath = (markdownPath: string): string | null => {
 class PageService implements ICloudPageManager {
   private readonly ctx: IPicGo
   private readonly client: AuthRequestClient
-  private fallbackScanners?: PageReferenceScanners
+  /** Markdown reference scanners; the built-in `markdown` scanner is always registered. */
+  readonly referenceScanners: PageReferenceScanners = new PageReferenceScanners()
 
   constructor (ctx: IPicGo, client: AuthRequestClient = new AuthRequestClient(ctx)) {
     this.ctx = ctx
@@ -466,7 +466,7 @@ class PageService implements ICloudPageManager {
     const source = await this.readSource(markdownPath)
     const identity = await this.resolveUploaderIdentity(options, cloudUserId)
     const analysis = analyzeMarkdown(source.text)
-    const { references, warnings } = await runReferenceScanners(this.getScannerRegistry(), {
+    const { references, warnings } = await runReferenceScanners(this.referenceScanners, {
       markdown: source.text,
       maskedMarkdown: analysis.maskedMarkdown,
       skippedRanges: analysis.skippedRanges,
@@ -705,14 +705,6 @@ class PageService implements ICloudPageManager {
     } catch {
       return null
     }
-  }
-
-  /** `ctx.helper.pageReferenceScanner`, or the built-in scanner alone for contexts without it. */
-  private getScannerRegistry (): IPageReferenceScannerRegistry {
-    const registry = this.ctx.helper?.pageReferenceScanner
-    if (registry) return registry
-    this.fallbackScanners = this.fallbackScanners ?? new PageReferenceScanners()
-    return this.fallbackScanners
   }
 
   private async readSource (markdownPath: string): Promise<ISource> {

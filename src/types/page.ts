@@ -174,7 +174,7 @@ export interface IPageScannedReference {
 }
 
 /**
- * Finds local file references in Markdown. Register one with `ctx.helper.pageReferenceScanner.register(id, scanner)`
+ * Finds local file references in Markdown. Register one with `ctx.cloud.page.referenceScanners.register(id, scanner)`
  * from a plugin to support another syntax, e.g. Obsidian embeds.
  */
 export interface IPageReferenceScanner {
@@ -186,13 +186,17 @@ export interface IPageReferenceScanner {
   rewrite?: (reference: IPageScannedReference, url: string) => string
 }
 
-/** `ctx.helper.pageReferenceScanner`. Scanners run in registration order; the built-in `markdown` scanner is always first. */
+/**
+ * `ctx.cloud.page.referenceScanners`. Scanners run in registration order; the built-in `markdown` scanner is always
+ * first. Registering needs no login or network, so plugins can register at load time.
+ */
 export interface IPageReferenceScannerRegistry {
   /** Registers a scanner. Inside a plugin's `register`, the scanner is owned by that plugin and removed with it. */
   register: (id: string, scanner: IPageReferenceScanner) => void
-  /** Removes the scanners owned by a plugin name, or the scanner with this ID. The built-in scanner cannot be removed. */
-  unregister: (nameOrId: string) => void
-  getName: () => string
+  /** Removes the scanner with this ID. The built-in scanner cannot be removed. */
+  unregister: (id: string) => void
+  /** Removes every scanner registered by this plugin. `PluginLoader.unregisterPlugin` calls it. */
+  unregisterPlugin: (pluginName: string) => void
   get: (id: string) => IPageReferenceScanner | undefined
   getList: () => IPageReferenceScanner[]
   getIdList: () => string[]
@@ -401,6 +405,8 @@ export interface IPageUploadProgress {
 
 /** `ctx.cloud.page`: the Markdown page workflow. Never prints or prompts; callers confirm uploads. */
 export interface ICloudPageManager {
+  /** Markdown reference scanners used by `scan` and `save`. */
+  readonly referenceScanners: IPageReferenceScannerRegistry
   getAccess: () => Promise<IPageAccess>
   scan: (markdownPath: string, options?: IPageScanOptions) => Promise<IPageScanResult>
   save: (markdownPath: string, options: IPageSaveOptions) => Promise<IPageSaveResult>

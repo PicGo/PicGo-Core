@@ -40,9 +40,9 @@ const builtInScanner: IPageReferenceScanner = {
 }
 
 /**
- * `ctx.helper.pageReferenceScanner`: the registry of Markdown reference scanners, in the style of `ctx.helper`
- * lifecycle plugins. A scanner registered while a plugin's `register` runs belongs to that plugin and is removed when
- * the plugin is unregistered.
+ * `ctx.cloud.page.referenceScanners`: the registry of Markdown reference scanners. A scanner registered while a
+ * plugin's `register` runs belongs to that plugin, and `PluginLoader.unregisterPlugin` removes it with the plugin.
+ * Registering is purely local, so it works before any Cloud login.
  */
 class PageReferenceScanners implements IPageReferenceScannerRegistry {
   private readonly list = new Map<string, IPageReferenceScanner>()
@@ -55,22 +55,27 @@ class PageReferenceScanners implements IPageReferenceScannerRegistry {
   register (id: string, scanner: IPageReferenceScanner): void {
     if (!id) throw new TypeError('id is required!')
     if (typeof scanner?.scan !== 'function') throw new TypeError('scanner.scan must be a function!')
-    if (this.list.has(id)) throw new TypeError(`pageReferenceScanner duplicate id: ${id}!`)
+    if (this.list.has(id)) throw new TypeError(`referenceScanners duplicate id: ${id}!`)
     this.list.set(id, scanner)
     const pluginName = getCurrentPluginName()
     if (pluginName) this.pluginIdMap.set(pluginName, [...(this.pluginIdMap.get(pluginName) ?? []), id])
   }
 
-  unregister (nameOrId: string): void {
-    const ids = this.pluginIdMap.get(nameOrId) ?? [nameOrId]
-    this.pluginIdMap.delete(nameOrId)
-    for (const id of ids) {
-      if (id !== BUILT_IN_SCANNER_ID) this.list.delete(id)
+  unregister (id: string): void {
+    if (id === BUILT_IN_SCANNER_ID) return
+    this.list.delete(id)
+    for (const [pluginName, ids] of this.pluginIdMap) {
+      const rest = ids.filter(item => item !== id)
+      if (rest.length > 0) this.pluginIdMap.set(pluginName, rest)
+      else this.pluginIdMap.delete(pluginName)
     }
   }
 
-  getName (): string {
-    return 'pageReferenceScanner'
+  unregisterPlugin (pluginName: string): void {
+    for (const id of this.pluginIdMap.get(pluginName) ?? []) {
+      if (id !== BUILT_IN_SCANNER_ID) this.list.delete(id)
+    }
+    this.pluginIdMap.delete(pluginName)
   }
 
   get (id: string): IPageReferenceScanner | undefined {

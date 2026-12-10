@@ -1,11 +1,12 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCurrentPluginName } from '../../lib/LifecyclePlugins'
+import { PluginLoader } from '../../lib/PluginLoader'
 import { BUILT_IN_SCANNER_ID, PageReferenceScanners } from '../../lib/Cloud/services/page/referenceScanners'
 import { PageAssetKind, PageFileStatus, PageReferenceSyntax, PageScanWarningCode } from '../../types'
-import type { IPageReferenceScanContext, IPageReferenceScanner, IPageScannedReference } from '../../types'
+import type { IPageReferenceScanContext, IPageReferenceScanner, IPageScannedReference, IPicGo } from '../../types'
 import { createFakeContext, FakeHub } from './helpers/pageFixtures'
 import type { IFakeContext } from './helpers/pageFixtures'
 
@@ -76,10 +77,9 @@ describe('PageReferenceScanners', () => {
     expect(registry.get('obsidian')).toBe(obsidianScanner)
     expect(() => registry.register('obsidian', obsidianScanner)).toThrow(TypeError)
     expect(() => registry.register('broken', {} as IPageReferenceScanner)).toThrow(TypeError)
-    expect(registry.getName()).toBe('pageReferenceScanner')
   })
 
-  it('unregisters by owning plugin name or by ID, but keeps the built-in scanner', () => {
+  it('unregisters by ID or by owning plugin, but keeps the built-in scanner', () => {
     const registry = new PageReferenceScanners()
     setCurrentPluginName('picgo-plugin-obsidian')
     registry.register('obsidian', obsidianScanner)
@@ -87,11 +87,35 @@ describe('PageReferenceScanners', () => {
     setCurrentPluginName(null)
     registry.register('standalone', rawEmbedScanner)
 
+    // A plugin name is not a scanner ID.
     registry.unregister('picgo-plugin-obsidian')
+    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, 'obsidian', 'obsidian-raw', 'standalone'])
+    registry.unregisterPlugin('picgo-plugin-obsidian')
     expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, 'standalone'])
     registry.unregister('standalone')
     registry.unregister(BUILT_IN_SCANNER_ID)
+    registry.unregisterPlugin('picgo')
     expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID])
+  })
+
+  it('removes a plugin\'s scanners when PluginLoader unregisters the plugin', () => {
+    const fake = createFakeContext({ baseDir: directory, hub: new FakeHub() })
+    const lifecycle = { unregister: vi.fn() }
+    fake.ctx.helper = {
+      uploader: lifecycle, transformer: lifecycle, beforeTransformPlugins: lifecycle,
+      beforeUploadPlugins: lifecycle, afterUploadPlugins: lifecycle, afterFinishPlugins: lifecycle
+    } as unknown as IPicGo['helper']
+    fake.ctx.cmd = { unregister: vi.fn() } as unknown as IPicGo['cmd']
+    fake.ctx.removeConfig = vi.fn()
+    const loader = new PluginLoader(fake.ctx)
+    loader.registerPlugin('picgo-plugin-obsidian', (ctx) => ({
+      register: () => ctx.cloud.page.referenceScanners.register('obsidian', obsidianScanner)
+    }))
+    expect(fake.page.referenceScanners.getIdList()).toEqual([BUILT_IN_SCANNER_ID, 'obsidian'])
+    // No login or network was needed to register.
+    expect(fake.upload).not.toHaveBeenCalled()
+    loader.unregisterPlugin('picgo-plugin-obsidian')
+    expect(fake.page.referenceScanners.getIdList()).toEqual([BUILT_IN_SCANNER_ID])
   })
 })
 
@@ -110,7 +134,7 @@ describe('reference scanners in the page workflow', () => {
       '![std](./shot.png)'
     ].join('\r\n')
     await writeFile(markdownPath, markdown)
-    fake.ctx.helper.pageReferenceScanner.register('obsidian', obsidianScanner)
+    fake.page.referenceScanners.register('obsidian', obsidianScanner)
 
     const scan = await fake.page.scan(markdownPath)
     expect(scan.warnings).toEqual([])
@@ -138,7 +162,7 @@ describe('reference scanners in the page workflow', () => {
 
   it('drops references inside skipped ranges even when a scanner ignores the mask', async () => {
     await writeFile(markdownPath, 'Use `![[code.png]]` like this:\n\n```\n![[code.png]]\n```\n\n![[shot.png]]\n')
-    fake.ctx.helper.pageReferenceScanner.register('raw', rawEmbedScanner)
+    fake.page.referenceScanners.register('raw', rawEmbedScanner)
     const scan = await fake.page.scan(markdownPath)
     expect(scan.files.map(file => file.displayPath)).toEqual(['./shot.png'])
   })
@@ -149,18 +173,18 @@ describe('reference scanners in the page workflow', () => {
       scan: (context) => [{ start: 0, end: 16, raw: context.markdown.slice(0, 16), path: './wide.png', syntax: 'greedy' }],
       rewrite: () => 'REPLACED'
     }
-    fake.ctx.helper.pageReferenceScanner.register('greedy', greedy)
+    fake.page.referenceScanners.register('greedy', greedy)
     const scan = await fake.page.scan(markdownPath)
     expect(scan.files.map(file => [file.displayPath, file.references[0].scanner])).toEqual([['./shot.png', 'markdown']])
   })
 
   it('isolates failing scanners, invalid references and failing rewrites', async () => {
     await writeFile(markdownPath, '![a](./shot.png) ![[wide.png]]\n')
-    fake.ctx.helper.pageReferenceScanner.register('throws', { scan: () => { throw new Error('scanner exploded') } })
-    fake.ctx.helper.pageReferenceScanner.register('invalid', {
+    fake.page.referenceScanners.register('throws', { scan: () => { throw new Error('scanner exploded') } })
+    fake.page.referenceScanners.register('invalid', {
       scan: () => [{ start: 0, end: 3, raw: 'nope', path: './shot.png', syntax: 'invalid' }]
     })
-    fake.ctx.helper.pageReferenceScanner.register('bad-rewrite', {
+    fake.page.referenceScanners.register('bad-rewrite', {
       scan: (context) => obsidianScanner.scan(context),
       rewrite: () => { throw new Error('rewrite exploded') }
     })
@@ -180,13 +204,13 @@ describe('reference scanners in the page workflow', () => {
     expect(saved).toMatch(/^!\[a\]\(https:\/\/img\.example\.test\/.+shot\.png\) !\[\[wide\.png\]\]\n$/)
   })
 
-  it('stops finding a syntax once its scanner is unregistered', async () => {
+  it('stops finding a syntax once its plugin is unregistered', async () => {
     await writeFile(markdownPath, '![[shot.png]]\n')
     setCurrentPluginName('picgo-plugin-obsidian')
-    fake.ctx.helper.pageReferenceScanner.register('obsidian', obsidianScanner)
+    fake.page.referenceScanners.register('obsidian', obsidianScanner)
     setCurrentPluginName(null)
     expect((await fake.page.scan(markdownPath)).files).toHaveLength(1)
-    fake.ctx.helper.pageReferenceScanner.unregister('picgo-plugin-obsidian')
+    fake.page.referenceScanners.unregisterPlugin('picgo-plugin-obsidian')
     expect((await fake.page.scan(markdownPath)).files).toEqual([])
   })
 })

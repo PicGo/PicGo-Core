@@ -462,12 +462,12 @@ try {
 
 ##### Support another Markdown syntax
 
-References are found by scanners registered in `ctx.helper.pageReferenceScanner`. The built-in `markdown` scanner is always registered first. A plugin can add a scanner for another syntax (for example Obsidian embeds) from its `register` function. It is removed together with the plugin.
+References are found by scanners registered in `ctx.cloud.page.referenceScanners`. The built-in `markdown` scanner is always registered first and cannot be removed. A plugin can add a scanner for another syntax (for example Obsidian embeds) from its `register` function. Registering needs no login or network, and the scanner is removed when the plugin is unregistered. The registry also has `unregister(id)`, `get(id)`, `getList()` and `getIdList()`.
 
 ```js
 module.exports = (ctx) => ({
   register () {
-    ctx.helper.pageReferenceScanner.register('obsidian-embed', {
+    ctx.cloud.page.referenceScanners.register('obsidian-embed', {
       // Match on `maskedMarkdown`: code, front matter and comments are already blanked out, offsets are unchanged.
       scan ({ markdown, maskedMarkdown }) {
         return [...maskedMarkdown.matchAll(/!\[\[([^\]|\n]+)(?:\|(\d+))?\]\]/g)].map((match) => ({
