@@ -169,6 +169,30 @@ describe('save', () => {
     ])
   })
 
+  it('uploads media behind inline links and leaves other links untouched', async () => {
+    await writeFile(path.join(directory, 'media', 'talk.mp3'), 'talk')
+    const markdown = [
+      'See the [demo](./media/clip.mp4) here and read [the notes](./notes.pdf).',
+      '',
+      '- also [the talk][talk] and [home](https://picgo.app)',
+      '',
+      '[talk]: ./media/talk.mp3'
+    ].join('\n')
+    await writeFile(markdownPath, markdown)
+    const fake = setup()
+    const scan = await fake.page.scan(markdownPath)
+    expect(scan.files.map(file => [file.displayPath, file.kind, file.references.map(reference => reference.syntax)])).toEqual([
+      ['./media/clip.mp4', PageAssetKind.Video, [PageReferenceSyntax.MediaLink]],
+      ['./media/talk.mp3', PageAssetKind.Audio, [PageReferenceSyntax.ReferenceDefinition]]
+    ])
+    const result = await fake.page.save(markdownPath, { approvedFiles: scan.files.map(file => file.path) })
+    const urls = Object.fromEntries(result.uploaded.map(file => [file.displayPath, file.url]))
+    expect(lastDraft().markdown).toBe(markdown
+      .replace('(./media/clip.mp4)', `(${urls['./media/clip.mp4']})`)
+      .replace('[talk]: ./media/talk.mp3', `[talk]: ${urls['./media/talk.mp3']}`))
+    expect(fake.upload).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps local paths for files that were not approved', async () => {
     const fake = setup()
     const result = await fake.page.save(markdownPath, { approvedFiles: [path.join(directory, 'img', 'logo.png')] })

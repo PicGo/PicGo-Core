@@ -5,7 +5,7 @@ import { PageReferenceSyntax } from '../../../../types/page'
  *
  * It does not build a Markdown AST. Instead it blanks out the regions that can never hold a reference (front matter,
  * fenced and indented code blocks, inline code spans, HTML comments) with spaces of the same length, then looks for
- * images, reference definitions, standalone media links and media HTML tags in what is left. Because blanking keeps
+ * images, reference definitions, links to media files and media HTML tags in what is left. Because blanking keeps
  * every offset, each match points at the exact bytes of its path in the original text, which lets the rewrite replace
  * only those bytes.
  */
@@ -35,7 +35,7 @@ interface IMarkdownReference {
   line: number
   column: number
   tagName?: string
-  /** A standalone link only counts when its target is audio or video; the caller checks the extension. */
+  /** A link (not an image) only counts when its target is audio or video; the caller checks the extension. */
   requiresPlayableMedia: boolean
 }
 
@@ -69,7 +69,6 @@ const ASCII_PUNCTUATION = /\\([!-/:-@[-`{-~])/g
 const BLANK_LINE = /\r?\n[ \t]*\r?\n|\r[ \t]*\r/
 const CONTAINER_PREFIX = /^(?: {0,3}>[ \t]?)*/
 const LIST_ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/
-const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
 const THEMATIC_BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
 const MEDIA_TAG = /<(img|video|audio|source)(?=[\s/>])/gi
 
@@ -429,29 +428,6 @@ const resolveReference = (
   return definition ? { definition, after: close + 1 } : null
 }
 
-/**
- * A link is standalone when nothing but container markers and spaces surround it in its paragraph. List markers count
- * as container markers so `- [clip](./clip.mp4)` is accepted.
- */
-const isStandalone = (text: string, lines: ILine[], start: number, end: number): boolean => {
-  const first = lineIndexAt(lines, start)
-  const last = lineIndexAt(lines, Math.max(start, end - 1))
-  const firstLine = lines[first]
-  const before = stripContainers(text.slice(firstLine.start, start))
-  if (!/^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?$/.test(before)) return false
-  if (!isBlankText(text.slice(end, lines[last].end))) return false
-  const startsBlock = LIST_ITEM.test(stripContainers(firstLine.text))
-  if (first > 0 && !startsBlock) {
-    const previous = stripContainers(text.slice(lines[first - 1].start, lines[first - 1].end))
-    if (!isBlankText(previous) && !ATX_HEADING.test(previous) && !THEMATIC_BREAK.test(previous)) return false
-  }
-  if (last < lines.length - 1) {
-    const next = stripContainers(text.slice(lines[last + 1].start, lines[last + 1].end))
-    if (!isBlankText(next) && !LIST_ITEM.test(next) && !ATX_HEADING.test(next) && !THEMATIC_BREAK.test(next)) return false
-  }
-  return true
-}
-
 const parseHtmlSource = (text: string, tagStart: number, nameEnd: number): { start: number, end: number, delimiter: DestinationDelimiter } | null => {
   let cursor = nameEnd
   const limit = Math.min(text.length, tagStart + 8192)
@@ -576,14 +552,14 @@ const scanMarkdown = (source: string): IMarkdownScan => {
     if (close < 0) continue
     // `[label]: dest` lines are definitions, not links.
     if (!isImage && text[close + 1] === ':') continue
-    const constructStart = isImage ? index - 1 : index
 
     if (text[close + 1] === '(') {
       const destination = parseInlineDestination(text, close + 1)
       if (destination) {
         if (isImage) {
           pushDestination(PageReferenceSyntax.MarkdownImage, destination, false)
-        } else if (!text.slice(index, close).includes('![') && isStandalone(text, lines, constructStart, destination.after)) {
+        } else {
+          // Links to local audio/video files are uploaded wherever they are, so they work on the page.
           pushDestination(PageReferenceSyntax.MediaLink, destination, true)
         }
         if (isImage) index = close
@@ -595,7 +571,7 @@ const scanMarkdown = (source: string): IMarkdownScan => {
     if (!reference) continue
     if (isImage) {
       useDefinition(reference.definition, false)
-    } else if (!text.slice(index, close).includes('![') && isStandalone(text, lines, constructStart, reference.after)) {
+    } else {
       useDefinition(reference.definition, true)
     }
   }

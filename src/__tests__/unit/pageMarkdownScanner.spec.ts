@@ -28,7 +28,8 @@ describe('scanMarkdown', () => {
       '> ![quote](./quote.png)',
       '| a | ![cell](./cell.png) |'
     ].join('\n')
-    expect(paths(markdown)).toEqual(['./badge.svg', './item.png', './quote.png', './cell.png'])
+    // The outer link is a link candidate too; the caller drops it because it is remote.
+    expect(paths(markdown)).toEqual(['./badge.svg', 'https://example.com', './item.png', './quote.png', './cell.png'])
   })
 
   it('resolves reference-style images through their definitions', () => {
@@ -54,28 +55,53 @@ describe('scanMarkdown', () => {
     expect(scanMarkdown(markdown).references).toHaveLength(1)
   })
 
-  it('treats only standalone links as media links', () => {
+  it('finds links to media files, standalone or inside a sentence', () => {
     const markdown = [
       '[clip](./clip.mp4)',
       '',
-      'Watch [inline](./inline.mp4) here.',
+      'Watch the [demo](./demo.mp4 "Demo") here, or [listen](<./talk audio.mp3>).',
       '',
-      '- [listed](./listed.mp3)',
+      '- see [listed](./listed.webm) for details',
       '',
       'Text before',
       '[glued](./glued.mp4)',
       '',
-      '[ref clip][clip]',
+      'Inline [reference clip][clip] and [shortcut] links.',
       '',
-      '[clip]: ./ref.webm'
+      '[![poster](./poster.png)](./video.mov)',
+      '',
+      '[clip]: ./ref.webm',
+      '[shortcut]: ./short.ogg'
     ].join('\n')
     const references = scanMarkdown(markdown).references
-    expect(references.map(reference => [reference.syntax, reference.value])).toEqual([
-      [PageReferenceSyntax.MediaLink, './clip.mp4'],
-      [PageReferenceSyntax.MediaLink, './listed.mp3'],
-      [PageReferenceSyntax.ReferenceDefinition, './ref.webm']
+    expect(references.map(reference => [reference.syntax, reference.value, reference.line])).toEqual([
+      [PageReferenceSyntax.MediaLink, './clip.mp4', 1],
+      [PageReferenceSyntax.MediaLink, './demo.mp4', 3],
+      [PageReferenceSyntax.MediaLink, './talk audio.mp3', 3],
+      [PageReferenceSyntax.MediaLink, './listed.webm', 5],
+      [PageReferenceSyntax.MediaLink, './glued.mp4', 8],
+      [PageReferenceSyntax.MarkdownImage, './poster.png', 12],
+      [PageReferenceSyntax.MediaLink, './video.mov', 12],
+      [PageReferenceSyntax.ReferenceDefinition, './ref.webm', 14],
+      [PageReferenceSyntax.ReferenceDefinition, './short.ogg', 15]
     ])
-    expect(references.every(reference => reference.requiresPlayableMedia)).toBe(true)
+    // Links are candidates only for audio/video targets; the caller checks the extension.
+    expect(references.filter(reference => reference.syntax !== PageReferenceSyntax.MarkdownImage)
+      .every(reference => reference.requiresPlayableMedia)).toBe(true)
+  })
+
+  it('reports ordinary links as link candidates that need a media target', () => {
+    const references = scanMarkdown('Read [the docs](./guide.pdf) and [home](https://picgo.app).').references
+    expect(references.map(reference => [reference.value, reference.requiresPlayableMedia])).toEqual([
+      ['./guide.pdf', true], ['https://picgo.app', true]
+    ])
+  })
+
+  it('rewrites an inline media link and leaves the sentence intact', () => {
+    const markdown = 'See the [demo](./a.mp4 "t") here.\r\n'
+    const [reference] = scanMarkdown(markdown).references
+    expect(rewriteMarkdown(markdown, [{ start: reference.start, end: reference.end, delimiter: reference.delimiter, url: 'https://cdn.test/a.mp4' }]))
+      .toBe('See the [demo](https://cdn.test/a.mp4 "t") here.\r\n')
   })
 
   it('finds src of img, video, audio and source tags with any quoting', () => {
@@ -126,7 +152,9 @@ describe('scanMarkdown', () => {
       '```',
       '![unclosed](unclosed.png)'
     ].join('\n')
-    expect(paths(markdown)).toEqual(['kept.png'])
+    // `\![escaped](escaped.png)` is a plain link, kept only if it points at audio or video.
+    expect(scanMarkdown(markdown).references.map(reference => [reference.value, reference.requiresPlayableMedia]))
+      .toEqual([['escaped.png', true], ['kept.png', false]])
   })
 
   it('keeps list continuation lines that look like indented code', () => {

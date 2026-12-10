@@ -18,9 +18,12 @@ export enum PageAssetKind {
 export enum PageReferenceSyntax {
   /** `![alt](path "title")` */
   MarkdownImage = 'markdown-image',
-  /** `[ref]: path` used by `![alt][ref]` or a standalone audio/video link `[label][ref]` */
+  /** `[ref]: path` used by `![alt][ref]` or by a link `[label][ref]` to an audio/video file */
   ReferenceDefinition = 'reference-definition',
-  /** A link to an audio/video file that is alone in its paragraph: `[label](./clip.mp4)` */
+  /**
+   * A link to an audio/video file, standalone (`[label](./clip.mp4)` alone in its paragraph, which Hub renders as a
+   * player) or inside a sentence (rendered as an ordinary link)
+   */
   MediaLink = 'media-link',
   /** `src` of a raw HTML `<img>`, `<video>`, `<audio>` or `<source>` tag */
   HtmlAttribute = 'html-attribute',
