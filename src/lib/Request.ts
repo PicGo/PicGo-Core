@@ -22,13 +22,51 @@ function appendFormData (form: FormData, key: string, data: any): void {
   }
 }
 
-function requestInterceptor (options: IOldReqOptions | AxiosRequestConfig): AxiosRequestConfig & {
+const FORM_URLENCODED_CONTENT_TYPE = 'application/x-www-form-urlencoded'
+
+// the old request lib encodes these chars too (RFC 3986)
+function encodeFormComponent (value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+}
+
+function collectFormPairs (key: string, value: unknown, pairs: string[]): void {
+  if (value === undefined || typeof value === 'function' || typeof value === 'symbol') {
+    return
+  }
+  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+    // nested values use the bracket notation of the old request lib: a[b]=1, a[0]=1
+    for (const [childKey, childValue] of Object.entries(value)) {
+      collectFormPairs(`${key}[${childKey}]`, childValue, pairs)
+    }
+    return
+  }
+  const text = value === null ? '' : value instanceof Date ? value.toISOString() : String(value as string | number | boolean | bigint)
+  pairs.push(`${encodeFormComponent(key)}=${encodeFormComponent(text)}`)
+}
+
+/**
+ * serialize the `form` option of the old request lib
+ * to an application/x-www-form-urlencoded body
+ */
+function stringifyForm (form: Record<string, unknown> | string): string {
+  if (typeof form === 'string') {
+    return form
+  }
+  const pairs: string[] = []
+  for (const [key, value] of Object.entries(form)) {
+    collectFormPairs(key, value, pairs)
+  }
+  return pairs.join('&')
+}
+
+interface IInterceptedRequestConfig extends AxiosRequestConfig<any> {
   __isOldOptions?: boolean
-} {
+  __isFormUrlencoded?: boolean
+}
+
+function requestInterceptor (options: IOldReqOptions | AxiosRequestConfig): IInterceptedRequestConfig {
   let __isOldOptions = false
-  const opt: AxiosRequestConfig<any> & {
-    __isOldOptions?: boolean
-  } = {
+  const opt: IInterceptedRequestConfig = {
     ...options,
     url: (options.url as string) || '',
     headers: options.headers || {}
@@ -81,6 +119,14 @@ function requestInterceptor (options: IOldReqOptions | AxiosRequestConfig): Axio
     __isOldOptions = true
     // @ts-expect-error
     delete opt.body
+  }
+  // the old request lib sends `form` as an urlencoded body, and `form` wins over `body`
+  if ('form' in options && options.form !== undefined && options.form !== null) {
+    opt.data = stringifyForm(options.form)
+    opt.__isFormUrlencoded = true
+    __isOldOptions = true
+    // @ts-expect-error
+    delete opt.form
   }
   if ('qs' in options) {
     opt.params = options.qs
@@ -213,6 +259,10 @@ export class Request implements IRequest {
       }
       if (contentType !== '' && obj.headers) {
         obj.headers['Content-Type'] = contentType
+      }
+      // like the old request lib, `form` always sends an urlencoded body
+      if (opt.__isFormUrlencoded && obj.headers) {
+        obj.headers['Content-Type'] = FORM_URLENCODED_CONTENT_TYPE
       }
       return obj
     })

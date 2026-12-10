@@ -1,3 +1,22 @@
+## :tada: 3.2.2 (2026-12-04)
+
+
+### :sparkles: Features
+
+* **i18n:** add Arabic (ar) translation ([#211](https://github.com/PicGo/PicGo-Core/issues/211)) ([7e7d89c](https://github.com/PicGo/PicGo-Core/commit/7e7d89c))
+
+
+### :bug: Bug Fixes
+
+* **request:** support the form option of the old request lib ([#212](https://github.com/PicGo/PicGo-Core/issues/212)) ([98f53a4](https://github.com/PicGo/PicGo-Core/commit/98f53a4)), closes [Molunerfinn/PicGo#1473](https://github.com/Molunerfinn/PicGo/issues/1473)
+
+
+### :package: Chore
+
+* **ci:** upgrade actions to node24 and run tests on pull requests ([#209](https://github.com/PicGo/PicGo-Core/issues/209)) ([2dd3fc4](https://github.com/PicGo/PicGo-Core/commit/2dd3fc4))
+
+
+
 ## :tada: 3.2.1 (2026-12-02)
 
 

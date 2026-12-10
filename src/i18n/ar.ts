@@ -73,6 +73,11 @@ export const AR: ILocales = {
 
   // get command
   GET_PLUGINS_EMPTY: 'لا توجد إضافات مثبّتة.',
+  CLI_UPLOAD_INPUT_NOT_EXIST: '${path} غير موجود.',
+  CLI_UPLOAD_NO_VALID_INPUT: 'لا يوجد ما يُرفع: لا يوجد أي من المسارات المحددة.',
+  CLI_UPLOAD_FAILED: 'فشل الرفع: ${reason}',
+  CLI_UPLOAD_FAILED_NO_RESULT: 'لم يُرفع أي ملف بنجاح. راجع ملف السجل للتفاصيل.',
+  CLI_UPLOADER_TYPE_NOT_FOUND: 'نوع أداة الرفع ${type} غير موجود.',
   CLOUD_ALBUM_IMPORT_PROMPT_ENABLE_AUTO_IMPORT: 'الاستيراد التلقائي لألبوم السحابة معطّل. هل تريد تفعيله الآن؟',
   CLOUD_ALBUM_IMPORT_ENABLING_AUTO_IMPORT: 'جارٍ تفعيل الاستيراد التلقائي لألبوم السحابة...',
   CLOUD_ALBUM_IMPORT_AUTO_IMPORT_ENABLED: 'تم تفعيل الاستيراد التلقائي لألبوم السحابة.',
