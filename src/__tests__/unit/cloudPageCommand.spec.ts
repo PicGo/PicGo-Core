@@ -173,6 +173,29 @@ describe('picgo cloud page', () => {
     expect(lastJson()).toMatchObject({ total: 1, limit: 10, items: [expect.objectContaining({ id: pageId })] })
   })
 
+  it('prints scanner warnings on stderr as well as in the JSON result', async () => {
+    fake.page.referenceScanners.register('broken', { scan: () => { throw new Error('boom') } })
+    fake.page.referenceScanners.register('bad-range', {
+      scan: () => [{ start: 0, end: 2, raw: 'xx', path: './a.png', syntax: 'bad' }]
+    })
+    fake.page.referenceScanners.register('bad-rewrite', {
+      scan: (context) => [{ start: 2, end: 6, raw: context.markdown.slice(2, 6), path: './cover.png', syntax: 'word' }],
+      rewrite: () => { throw new Error('cannot rewrite') }
+    })
+    await writeFile(markdownPath, '# Post![a](./a.png) ![c](./cover.png)\n')
+
+    await run('scan', markdownPath)
+    expect(lastJson().warnings.map((warning: { code: string }) => warning.code)).toEqual(['SCANNER_FAILED', 'INVALID_REFERENCE'])
+    expect(stderr).toEqual(expect.arrayContaining(['CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED', 'CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE']))
+
+    stderr = []
+    await run('save', markdownPath, '--yes')
+    expect(lastJson().warnings.map((warning: { code: string }) => warning.code)).toEqual(['SCANNER_FAILED', 'INVALID_REFERENCE', 'REWRITE_FAILED'])
+    expect(stderr).toEqual(expect.arrayContaining([
+      'CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED', 'CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE', 'CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED'
+    ]))
+  })
+
   it('explains that the account cannot author pages', async () => {
     hub.pageAuthoringEnabled = false
     await run('save', markdownPath, '--yes')

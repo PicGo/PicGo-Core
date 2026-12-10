@@ -4,8 +4,8 @@ import type { ILocalesKey } from '../../../i18n/zh-CN'
 import { createPageError, isPageError } from '../../../lib/Cloud/services/page/errors'
 import { isRemoteUrl } from '../../../lib/Cloud/services/page/localFiles'
 import { UploadOptionError } from '../../../lib/UploadOption'
-import { LogConsoleStream, PageErrorCode, PageFileStatus, PageOperationAction, PageUploadStage } from '../../../types'
-import type { IPageScanResult, IPageUploadProgress, IPicGo, IStringKeyMap } from '../../../types'
+import { LogConsoleStream, PageErrorCode, PageFileStatus, PageOperationAction, PageScanWarningCode, PageUploadStage } from '../../../types'
+import type { IPageScanResult, IPageScanWarning, IPageUploadProgress, IPicGo, IStringKeyMap } from '../../../types'
 import { IBuildInEvent } from '../../../utils/enum'
 import { BYTES_PER_MB } from '../../../utils/static'
 import { parseInteger, printJson } from './shared'
@@ -132,6 +132,19 @@ const PROGRESS_KEYS: Record<PageUploadStage, ILocalesKey> = {
   [PageUploadStage.Failed]: 'CLOUD_PAGE_CLI_PROGRESS_FAILED'
 }
 
+const WARNING_KEYS: Record<PageScanWarningCode, ILocalesKey> = {
+  [PageScanWarningCode.ScannerFailed]: 'CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED',
+  [PageScanWarningCode.InvalidReference]: 'CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE',
+  [PageScanWarningCode.RewriteFailed]: 'CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED'
+}
+
+/** Scanner warnings are also in the JSON result; this repeats them for people reading the terminal. */
+const printWarnings = (ctx: IPicGo, warnings: IPageScanWarning[]): void => {
+  for (const warning of warnings) {
+    writeLine(translate(ctx, WARNING_KEYS[warning.code], { scanner: warning.scanner, message: warning.message }))
+  }
+}
+
 const printProgress = (ctx: IPicGo, progress: IPageUploadProgress): void => {
   writeLine(translate(ctx, PROGRESS_KEYS[progress.stage], {
     index: String(progress.index),
@@ -175,13 +188,15 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
   ).action(async (input: string, options: IScanCommandOptions) => {
     await runPageCommand(ctx, async () => {
       const cover = resolveCover(options.cover)
-      return await ctx.cloud.page.scan(path.resolve(input), {
+      const scan = await ctx.cloud.page.scan(path.resolve(input), {
         cover: cover ?? undefined,
         forceUpload: options.forceUpload,
         uploader: options.uploader,
         configName: options.configName,
         configId: options.configId
       })
+      printWarnings(ctx, scan.warnings)
+      return scan
     })
   })
 
@@ -222,6 +237,7 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
           configName: options.configName,
           configId: options.configId
         })
+        printWarnings(ctx, result.warnings)
         if (result.failed.length > 0) {
           process.exitCode = 1
           writeLine(translate(ctx, 'CLOUD_PAGE_CLI_FAILED_SUMMARY', { count: String(result.failed.length) }))
