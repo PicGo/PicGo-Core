@@ -653,7 +653,7 @@ interface IMarkdownReplacement {
 }
 
 const percentEncode = (char: string): string => {
-  return Array.from(Buffer.from(char, 'utf8')).map(byte => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`).join('')
+  return Array.from(new TextEncoder().encode(char)).map(byte => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`).join('')
 }
 
 /** Encodes the characters that would end or break the destination slot. Everything else is kept as returned. */

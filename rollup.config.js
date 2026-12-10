@@ -77,4 +77,32 @@ const bundles = [
   }
 ]
 
+// `picgo/page-scanner`: pure Markdown reference scanning for non-Node clients. It must not import Node built-ins; the
+// page scanner tests check the built files.
+const pageScannerOptions = {
+  ...commonOptions,
+  input: './src/page-scanner.ts'
+}
+
+bundles.push(
+  {
+    output: [{
+      file: 'dist/page-scanner.cjs.js',
+      format: 'cjs',
+      banner,
+      sourcemap
+    }],
+    ...pageScannerOptions
+  },
+  {
+    output: [{
+      file: 'dist/page-scanner.esm.js',
+      format: 'esm',
+      banner,
+      sourcemap
+    }],
+    ...pageScannerOptions
+  }
+)
+
 export default bundles

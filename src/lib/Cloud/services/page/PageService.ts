@@ -55,8 +55,9 @@ import type { IPageErrorOptions } from './errors'
 import { getAssetKind, isRemoteUrl, resolveLocalFile, toDisplayPath, toLocalTarget } from './localFiles'
 import { analyzeMarkdown, rewriteMarkdown, suggestTitle } from './markdownScanner'
 import type { IMarkdownReplacement } from './markdownScanner'
-import { PageReferenceScanners, rewriteReference, runReferenceScanners } from './referenceScanners'
-import type { IMergedReference } from './referenceScanners'
+import { PageReferenceScanners } from './referenceScanners'
+import { rewriteReference, runReferenceScanners } from './scannerMerge'
+import type { IMergedReference } from './scannerMerge'
 import { hashFile, PageUploadCache, sha256 } from './uploadCache'
 
 /** Config key of the `<name>.picgo.md` switch. Shared with the PicGo desktop app. */
@@ -466,7 +467,7 @@ class PageService implements ICloudPageManager {
     const source = await this.readSource(markdownPath)
     const identity = await this.resolveUploaderIdentity(options, cloudUserId)
     const analysis = analyzeMarkdown(source.text)
-    const { references, warnings } = await runReferenceScanners(this.referenceScanners, {
+    const { references, warnings } = await runReferenceScanners(this.referenceScanners.getEntries(), {
       markdown: source.text,
       maskedMarkdown: analysis.maskedMarkdown,
       skippedRanges: analysis.skippedRanges,

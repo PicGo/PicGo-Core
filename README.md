@@ -492,6 +492,23 @@ A reference gives the exact `[start, end)` range it replaces, the `raw` text, th
 
 Scanners run in registration order. References overlapping code, front matter or comments are dropped. When references overlap, the earlier-registered scanner wins. A scanner that throws, returns an invalid range or has a failing `rewrite` is reported in `warnings` and the save continues without it. Each reference in a scan reports its `scanner` and `syntax`.
 
+##### Use the scanner without PicGo: `picgo/page-scanner`
+
+`picgo/page-scanner` contains only the pure parts: the built-in scanner, skipped ranges and masked text, the merge rules and the byte-preserving rewrite. It has no Node.js, file system, network or PicGo context dependencies, so clients that cannot run PicGo (for example an Obsidian mobile plugin) can find references and rewrite them the same way.
+
+```js
+import { builtInScanner, createScanContext, rewriteMarkdown, rewriteReference, runReferenceScanners } from 'picgo/page-scanner'
+
+const { references, warnings } = await runReferenceScanners(
+  [{ id: 'markdown', scanner: builtInScanner } /*, your own scanners */],
+  createScanContext(markdown)
+)
+// Upload the files at `references[i].reference.path` yourself, then:
+const result = rewriteMarkdown(markdown, references.map(item => ({
+  start: item.reference.start, end: item.reference.end, text: rewriteReference(item, urlFor(item.reference.path))
+})))
+```
+
 ## Development
 
 Use Node.js >= 22.13 and pnpm 11.7.0 for repository development. The package manager is pinned in `package.json`; `pnpm-workspace.yaml` records the allowed esbuild installation script. This tooling requirement does not change PicGo's published runtime requirements.
