@@ -4,7 +4,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getAssetKind, resolveLocalFile, toDisplayPath, toLocalTarget } from '../../lib/Cloud/services/page/localFiles'
-import { DestinationDelimiter, rewriteMarkdown, scanMarkdown } from '../../lib/Cloud/services/page/markdownScanner'
+import { DestinationDelimiter, encodeDestination, rewriteMarkdown, scanMarkdown } from '../../lib/Cloud/services/page/markdownScanner'
 import { PageAssetKind, PageReferenceSyntax } from '../../types'
 
 const paths = (markdown: string): string[] => scanMarkdown(markdown).references.map(reference => reference.value)
@@ -100,7 +100,7 @@ describe('scanMarkdown', () => {
   it('rewrites an inline media link and leaves the sentence intact', () => {
     const markdown = 'See the [demo](./a.mp4 "t") here.\r\n'
     const [reference] = scanMarkdown(markdown).references
-    expect(rewriteMarkdown(markdown, [{ start: reference.start, end: reference.end, delimiter: reference.delimiter, url: 'https://cdn.test/a.mp4' }]))
+    expect(rewriteMarkdown(markdown, [{ start: reference.start, end: reference.end, text: encodeDestination('https://cdn.test/a.mp4', reference.delimiter) }]))
       .toBe('See the [demo](https://cdn.test/a.mp4 "t") here.\r\n')
   })
 
@@ -198,7 +198,7 @@ describe('rewriteMarkdown', () => {
     const markdown = '\uFEFF# Title\r\n\r\n![alt *x*](./a.png "keep \\"me\\"") and ![b](<b c.png>)\r\n<img class="x" src=\'d.png\' width=10>\r\n[r]: ./r.png  "t"\r\n![r][r]\r\n'
     const references = scanMarkdown(markdown).references
     const result = rewriteMarkdown(markdown, references.map(reference => ({
-      start: reference.start, end: reference.end, delimiter: reference.delimiter, url: `https://cdn.test/${reference.value}`
+      start: reference.start, end: reference.end, text: encodeDestination(`https://cdn.test/${reference.value}`, reference.delimiter)
     })))
     expect(result).toBe('\uFEFF# Title\r\n\r\n![alt *x*](https://cdn.test/./a.png "keep \\"me\\"") and ![b](<https://cdn.test/b c.png>)\r\n<img class="x" src=\'https://cdn.test/d.png\' width=10>\r\n[r]: https://cdn.test/./r.png  "t"\r\n![r][r]\r\n')
   })
@@ -206,7 +206,7 @@ describe('rewriteMarkdown', () => {
   it('leaves unreplaced references untouched', () => {
     const markdown = '![a](a.png) ![b](b.png)'
     const [first] = scanMarkdown(markdown).references
-    expect(rewriteMarkdown(markdown, [{ start: first.start, end: first.end, delimiter: first.delimiter, url: 'https://x/a.png' }]))
+    expect(rewriteMarkdown(markdown, [{ start: first.start, end: first.end, text: encodeDestination('https://x/a.png', first.delimiter) }]))
       .toBe('![a](https://x/a.png) ![b](b.png)')
   })
 
@@ -214,7 +214,7 @@ describe('rewriteMarkdown', () => {
     const url = 'https://x.test/a b(1)<2>"\'&q=1'
     const rewrite = (markdown: string): string => {
       const [reference] = scanMarkdown(markdown).references
-      return rewriteMarkdown(markdown, [{ start: reference.start, end: reference.end, delimiter: reference.delimiter, url }])
+      return rewriteMarkdown(markdown, [{ start: reference.start, end: reference.end, text: encodeDestination(url, reference.delimiter) }])
     }
     expect(rewrite('![a](a.png)')).toBe('![a](https://x.test/a%20b%281%29%3C2%3E"\'&q=1)')
     expect(rewrite('![a](<a.png>)')).toBe('![a](<https://x.test/a b(1)%3C2%3E"\'&q=1>)')

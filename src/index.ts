@@ -21,6 +21,7 @@ export {
 export { CloudManager } from './lib/Cloud'
 export { PageService, PAGE_LOCAL_COPY_CONFIG_KEY } from './lib/Cloud/services/page/PageService'
 export { PageError, isPageError } from './lib/Cloud/services/page/errors'
+export { PageReferenceScanners, BUILT_IN_SCANNER_ID } from './lib/Cloud/services/page/referenceScanners'
 export {
   ConfigSyncManager,
   SyncStatus,

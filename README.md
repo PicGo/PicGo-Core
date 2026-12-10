@@ -460,6 +460,38 @@ try {
 
 `approvedFiles` may also be a callback that receives the scan made by `save` and returns the approved paths, or `false` to cancel. Other methods: `getAccess`, `getStatus`, `forgetPending`, `bind`, `withdraw`, `list` and `get`.
 
+##### Support another Markdown syntax
+
+References are found by scanners registered in `ctx.helper.pageReferenceScanner`. The built-in `markdown` scanner is always registered first. A plugin can add a scanner for another syntax (for example Obsidian embeds) from its `register` function. It is removed together with the plugin.
+
+```js
+module.exports = (ctx) => ({
+  register () {
+    ctx.helper.pageReferenceScanner.register('obsidian-embed', {
+      // Match on `maskedMarkdown`: code, front matter and comments are already blanked out, offsets are unchanged.
+      scan ({ markdown, maskedMarkdown }) {
+        return [...maskedMarkdown.matchAll(/!\[\[([^\]|\n]+)(?:\|(\d+))?\]\]/g)].map((match) => ({
+          start: match.index,
+          end: match.index + match[0].length,
+          raw: markdown.slice(match.index, match.index + match[0].length),
+          path: match[1],
+          syntax: 'obsidian-embed',
+          data: { width: match[2] }
+        }))
+      },
+      // Pages does not render wiki embeds, so replace the whole embed with standard syntax.
+      rewrite (reference, url) {
+        return reference.data.width ? `<img src="${url}" width="${reference.data.width}">` : `![](${url})`
+      }
+    })
+  }
+})
+```
+
+A reference gives the exact `[start, end)` range it replaces, the `raw` text, the `path` to resolve and a `syntax` ID. It can also give `kinds` to accept only some file kinds. `rewrite` returns the text that replaces the range once the file is uploaded; without it the range is replaced by the URL.
+
+Scanners run in registration order. References overlapping code, front matter or comments are dropped. When references overlap, the earlier-registered scanner wins. A scanner that throws, returns an invalid range or has a failing `rewrite` is reported in `warnings` and the save continues without it. Each reference in a scan reports its `scanner` and `syntax`.
+
 ## Development
 
 Use Node.js >= 22.13 and pnpm 11.7.0 for repository development. The package manager is pinned in `package.json`; `pnpm-workspace.yaml` records the allowed esbuild installation script. This tooling requirement does not change PicGo's published runtime requirements.

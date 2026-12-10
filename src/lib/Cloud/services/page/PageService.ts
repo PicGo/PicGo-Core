@@ -10,6 +10,7 @@ import {
   PageFileStatus,
   PageOperationAction,
   PageReferenceSyntax,
+  PageScanWarningCode,
   PageSkipReason,
   PageStatus,
   PageUploadStage
@@ -27,10 +28,12 @@ import type {
   IPagePublicationResult,
   IPagePublishOptions,
   IPageReference,
+  IPageReferenceScannerRegistry,
   IPageSaveOptions,
   IPageSaveResult,
   IPageScanOptions,
   IPageScanResult,
+  IPageScanWarning,
   IPageSkippedFile,
   IPageStatusResult,
   IPageSummary,
@@ -50,9 +53,11 @@ import { createPageBinding, isPageId, withPageBinding } from './binding'
 import type { IBindingWriter, IPageBinding, IPageOperation } from './binding'
 import { createPageError, PageError } from './errors'
 import type { IPageErrorOptions } from './errors'
-import { getAssetKind, isPlayable, isRemoteUrl, resolveLocalFile, toDisplayPath, toLocalTarget } from './localFiles'
-import { rewriteMarkdown, scanMarkdown } from './markdownScanner'
-import type { IMarkdownReference, IMarkdownReplacement } from './markdownScanner'
+import { getAssetKind, isRemoteUrl, resolveLocalFile, toDisplayPath, toLocalTarget } from './localFiles'
+import { analyzeMarkdown, rewriteMarkdown, suggestTitle } from './markdownScanner'
+import type { IMarkdownReplacement } from './markdownScanner'
+import { PageReferenceScanners, rewriteReference, runReferenceScanners } from './referenceScanners'
+import type { IMergedReference } from './referenceScanners'
 import { hashFile, PageUploadCache, sha256 } from './uploadCache'
 
 /** Config key of the `<name>.picgo.md` switch. Shared with the PicGo desktop app. */
@@ -113,7 +118,8 @@ interface IScannedSource {
   source: ISource
   scan: IPageScanResult
   /** Scanner references that resolved to each local file, keyed by `IPageLocalFile.path`. */
-  referencesByFile: Map<string, IMarkdownReference[]>
+  referencesByFile: Map<string, IMergedReference[]>
+  warnings: IPageScanWarning[]
   identity: IUploaderIdentity
   contentHashes: Map<string, string>
 }
@@ -222,6 +228,7 @@ const getLocalCopyPath = (markdownPath: string): string | null => {
 class PageService implements ICloudPageManager {
   private readonly ctx: IPicGo
   private readonly client: AuthRequestClient
+  private fallbackScanners?: PageReferenceScanners
 
   constructor (ctx: IPicGo, client: AuthRequestClient = new AuthRequestClient(ctx)) {
     this.ctx = ctx
@@ -273,9 +280,19 @@ class PageService implements ICloudPageManager {
 
       const outcome = await this.uploadFiles(scanned, approved, options.forceUpload === true)
       const replacements: IMarkdownReplacement[] = []
+      const warnings: IPageScanWarning[] = [...scanned.warnings]
       for (const file of [...outcome.uploaded, ...outcome.cached]) {
-        for (const reference of scanned.referencesByFile.get(file.path) ?? []) {
-          replacements.push({ start: reference.start, end: reference.end, delimiter: reference.delimiter, url: file.url })
+        for (const merged of scanned.referencesByFile.get(file.path) ?? []) {
+          try {
+            replacements.push({ start: merged.reference.start, end: merged.reference.end, text: rewriteReference(merged, file.url) })
+          } catch (error) {
+            // A broken rewrite hook keeps the original text instead of failing the save.
+            warnings.push({
+              code: PageScanWarningCode.RewriteFailed,
+              scanner: merged.scannerId,
+              message: error instanceof Error ? error.message : String(error)
+            })
+          }
         }
       }
       const rewritten = rewriteMarkdown(scanned.source.text, replacements)
@@ -311,7 +328,8 @@ class PageService implements ICloudPageManager {
         page: saved.page,
         localCopyPath,
         coverUrl: saved.draft.coverUrl,
-        ...outcome
+        ...outcome,
+        warnings
       }
     })
   }
@@ -447,20 +465,28 @@ class PageService implements ICloudPageManager {
   private async scanSource (markdownPath: string, options: IPageScanOptions, cloudUserId?: string): Promise<IScannedSource> {
     const source = await this.readSource(markdownPath)
     const identity = await this.resolveUploaderIdentity(options, cloudUserId)
-    const { references, suggestedTitle } = scanMarkdown(source.text)
+    const analysis = analyzeMarkdown(source.text)
+    const { references, warnings } = await runReferenceScanners(this.getScannerRegistry(), {
+      markdown: source.text,
+      maskedMarkdown: analysis.maskedMarkdown,
+      skippedRanges: analysis.skippedRanges,
+      markdownPath: source.markdownPath,
+      directory: source.directory
+    })
     const files = new Map<string, IPageLocalFile>()
-    const referencesByFile = new Map<string, IMarkdownReference[]>()
+    const referencesByFile = new Map<string, IMergedReference[]>()
     const contentHashes = new Map<string, string>()
     const cache = new PageUploadCache(this.getCachePath())
 
     const addFile = async (
-      value: string, reference: IPageReference, isCover: boolean, scanReference?: IMarkdownReference
+      value: string, reference: IPageReference, isCover: boolean, scanReference?: IMergedReference
     ): Promise<IPageLocalFile | null> => {
       const target = toLocalTarget(value, source.directory)
       if (!target) return null
       const resolved = await resolveLocalFile(target)
       const kind = getAssetKind(resolved.path)
-      if (scanReference?.requiresPlayableMedia && !isPlayable(kind)) return null
+      const kinds = scanReference?.reference.kinds
+      if (kinds && !kinds.includes(kind)) return null
       let file = files.get(resolved.path)
       if (!file) {
         file = {
@@ -485,14 +511,15 @@ class PageService implements ICloudPageManager {
       return file
     }
 
-    for (const reference of references) {
-      await addFile(reference.value, {
+    for (const merged of references) {
+      const { reference } = merged
+      await addFile(reference.path, {
+        scanner: merged.scannerId,
         syntax: reference.syntax,
         rawPath: reference.raw,
-        line: reference.line,
-        column: reference.column,
+        ...analysis.position(reference.start),
         ...(reference.tagName ? { tagName: reference.tagName } : {})
-      }, false, reference)
+      }, false, merged)
     }
 
     let coverUrl: string | null = null
@@ -501,7 +528,7 @@ class PageService implements ICloudPageManager {
         coverUrl = options.cover.trim()
       } else {
         const cover = await addFile(options.cover, {
-          syntax: PageReferenceSyntax.Cover, rawPath: options.cover, line: 0, column: 0
+          scanner: PageReferenceSyntax.Cover, syntax: PageReferenceSyntax.Cover, rawPath: options.cover, line: 0, column: 0
         }, true)
         if (!cover || cover.status === PageFileStatus.Missing) {
           throw this.error(PageErrorCode.CoverNotFound, { path: options.cover })
@@ -525,12 +552,14 @@ class PageService implements ICloudPageManager {
       source,
       scan: {
         markdownPath: source.markdownPath,
-        suggestedTitle: suggestedTitle || path.basename(source.markdownPath, path.extname(source.markdownPath)),
+        suggestedTitle: suggestTitle(source.text) || path.basename(source.markdownPath, path.extname(source.markdownPath)),
         files: Array.from(files.values()),
         coverUrl,
-        uploader: identity.info
+        uploader: identity.info,
+        warnings
       },
       referencesByFile,
+      warnings,
       identity,
       contentHashes
     }
@@ -676,6 +705,14 @@ class PageService implements ICloudPageManager {
     } catch {
       return null
     }
+  }
+
+  /** `ctx.helper.pageReferenceScanner`, or the built-in scanner alone for contexts without it. */
+  private getScannerRegistry (): IPageReferenceScannerRegistry {
+    const registry = this.ctx.helper?.pageReferenceScanner
+    if (registry) return registry
+    this.fallbackScanners = this.fallbackScanners ?? new PageReferenceScanners()
+    return this.fallbackScanners
   }
 
   private async readSource (markdownPath: string): Promise<ISource> {

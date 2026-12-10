@@ -5,6 +5,7 @@ import { homedir } from 'os'
 import Commander from '../lib/Commander'
 import { Logger } from '../lib/Logger'
 import { Lifecycle } from './Lifecycle'
+import { PageReferenceScanners } from '../lib/Cloud/services/page/referenceScanners'
 import LifecyclePlugins, { setCurrentPluginName } from '../lib/LifecyclePlugins'
 import uploaders from '../plugins/uploader'
 import transformers from '../plugins/transformer'
@@ -65,7 +66,8 @@ export class PicGo extends EventEmitter implements IPicGo {
       beforeTransformPlugins: new LifecyclePlugins('beforeTransformPlugins'),
       beforeUploadPlugins: new LifecyclePlugins('beforeUploadPlugins'),
       afterUploadPlugins: new LifecyclePlugins('afterUploadPlugins'),
-      afterFinishPlugins: new LifecyclePlugins('afterFinishPlugins')
+      afterFinishPlugins: new LifecyclePlugins('afterFinishPlugins'),
+      pageReferenceScanner: new PageReferenceScanners()
     }
     this.initConfigPath()
     this.log = new Logger(this)

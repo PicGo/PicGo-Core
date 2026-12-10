@@ -39,6 +39,27 @@ interface IMarkdownReference {
   requiresPlayableMedia: boolean
 }
 
+/** A `[start, end)` range of the Markdown source. */
+interface ISourceRange {
+  start: number
+  end: number
+}
+
+interface IMaskedText {
+  text: string
+  ranges: ISourceRange[]
+}
+
+/** What every reference scanner gets besides the source. */
+interface IMarkdownAnalysis {
+  /** The source with skipped ranges replaced by spaces (line breaks kept), so offsets match the source. */
+  maskedMarkdown: string
+  /** Front matter, code blocks, inline code, HTML comments and a leading BOM, sorted and merged. */
+  skippedRanges: ISourceRange[]
+  /** 1-based line and column of an offset. */
+  position: (offset: number) => { line: number, column: number }
+}
+
 interface IMarkdownScan {
   references: IMarkdownReference[]
   suggestedTitle: string
@@ -104,6 +125,20 @@ class Mask {
     if (end > start) this.ranges.push([start, end])
   }
 
+  /** Sorted, merged `[start, end)` ranges. */
+  getRanges (): ISourceRange[] {
+    const merged: ISourceRange[] = []
+    for (const [start, end] of [...this.ranges].sort((a, b) => a[0] - b[0])) {
+      const last = merged[merged.length - 1]
+      if (last && start <= last.end) {
+        last.end = Math.max(last.end, end)
+      } else {
+        merged.push({ start, end })
+      }
+    }
+    return merged
+  }
+
   apply (source: string): string {
     if (this.ranges.length === 0) return source
     const sorted = [...this.ranges].sort((a, b) => a[0] - b[0])
@@ -137,7 +172,7 @@ const isBlankText = (text: string): boolean => /^[ \t]*$/.test(text)
  * Indented code is recognised only after a blank line and outside lists, because list continuation lines are indented
  * the same way. Fences are recognised behind blockquote markers, list markers and any indentation.
  */
-const maskBlocks = (source: string, lines: ILine[]): string => {
+const maskBlocks = (source: string, lines: ILine[]): IMaskedText => {
   const mask = new Mask()
   let index = 0
 
@@ -199,7 +234,7 @@ const maskBlocks = (source: string, lines: ILine[]): string => {
   }
 
   // An unclosed fence runs to the end of the document, which the loop above already blanked.
-  return mask.apply(source)
+  return { text: mask.apply(source), ranges: mask.getRanges() }
 }
 
 const isEscaped = (text: string, index: number): boolean => {
@@ -209,7 +244,7 @@ const isEscaped = (text: string, index: number): boolean => {
 }
 
 /** Blanks inline code spans and HTML comments in text whose code blocks are already blanked. */
-const maskInline = (text: string): string => {
+const maskInline = (text: string): IMaskedText => {
   const mask = new Mask()
   let index = 0
   while (index < text.length) {
@@ -256,7 +291,7 @@ const maskInline = (text: string): string => {
     }
     index++
   }
-  return mask.apply(text)
+  return { text: mask.apply(text), ranges: mask.getRanges() }
 }
 
 const decodeEntities = (value: string): string => {
@@ -498,19 +533,38 @@ const findTitle = (text: string, lines: ILine[]): string => {
 }
 
 /** Finds every local-file candidate reference in Markdown source. Filtering by URL scheme happens in the caller. */
-const scanMarkdown = (source: string): IMarkdownScan => {
+const prepareMarkdown = (source: string): { lines: ILine[], blockMasked: string, analysis: IMarkdownAnalysis } => {
   // A byte order mark is not content; blank it so the first line can still be front matter or a heading.
-  const prepared = source.startsWith('\uFEFF') ? ' ' + source.slice(1) : source
+  const hasBom = source.startsWith('\uFEFF')
+  const prepared = hasBom ? ' ' + source.slice(1) : source
   const lines = splitLines(prepared)
-  const blockMasked = maskBlocks(prepared, lines)
-  const text = maskInline(blockMasked)
-  const definitions = collectDefinitions(text, lines)
-  const references: IMarkdownReference[] = []
-
+  const blocks = maskBlocks(prepared, lines)
+  const inline = maskInline(blocks.text)
+  const mask = new Mask()
+  if (hasBom) mask.add(0, 1)
+  for (const range of [...blocks.ranges, ...inline.ranges]) mask.add(range.start, range.end)
   const position = (offset: number): { line: number, column: number } => {
     const index = lineIndexAt(lines, offset)
     return { line: index + 1, column: offset - lines[index].start + 1 }
   }
+  return { lines, blockMasked: blocks.text, analysis: { maskedMarkdown: inline.text, skippedRanges: mask.getRanges(), position } }
+}
+
+/** Text of the first level-1 heading outside code and front matter, or `''`. */
+const suggestTitle = (source: string): string => {
+  const { lines, blockMasked } = prepareMarkdown(source)
+  return findTitle(blockMasked, lines)
+}
+
+/** Skipped ranges and the masked text handed to reference scanners. */
+const analyzeMarkdown = (source: string): IMarkdownAnalysis => prepareMarkdown(source).analysis
+
+const scanMarkdown = (source: string): IMarkdownScan => {
+  const { lines, blockMasked, analysis } = prepareMarkdown(source)
+  const text = analysis.maskedMarkdown
+  const { position } = analysis
+  const definitions = collectDefinitions(text, lines)
+  const references: IMarkdownReference[] = []
 
   const pushDestination = (
     syntax: PageReferenceSyntax,
@@ -594,8 +648,8 @@ const scanMarkdown = (source: string): IMarkdownScan => {
 interface IMarkdownReplacement {
   start: number
   end: number
-  delimiter: DestinationDelimiter
-  url: string
+  /** Text that replaces `[start, end)`. */
+  text: string
 }
 
 const percentEncode = (char: string): string => {
@@ -603,7 +657,7 @@ const percentEncode = (char: string): string => {
 }
 
 /** Encodes the characters that would end or break the destination slot. Everything else is kept as returned. */
-const encodeForSlot = (url: string, delimiter: DestinationDelimiter): string => {
+const encodeDestination = (url: string, delimiter: DestinationDelimiter): string => {
   switch (delimiter) {
     case DestinationDelimiter.Angle:
       return url.replace(/[<>\r\n]/g, percentEncode)
@@ -618,18 +672,18 @@ const encodeForSlot = (url: string, delimiter: DestinationDelimiter): string => 
   }
 }
 
-/** Replaces only the given destination slots; every other byte of `source` is kept. */
+/** Replaces the given ranges; every other byte of `source` is kept. Overlapping replacements after the first are ignored. */
 const rewriteMarkdown = (source: string, replacements: IMarkdownReplacement[]): string => {
   const sorted = [...replacements].sort((a, b) => a.start - b.start)
   let result = ''
   let cursor = 0
   for (const replacement of sorted) {
     if (replacement.start < cursor) continue
-    result += source.slice(cursor, replacement.start) + encodeForSlot(replacement.url, replacement.delimiter)
+    result += source.slice(cursor, replacement.start) + replacement.text
     cursor = replacement.end
   }
   return result + source.slice(cursor)
 }
 
-export { DestinationDelimiter, rewriteMarkdown, scanMarkdown }
-export type { IMarkdownReference, IMarkdownReplacement, IMarkdownScan }
+export { analyzeMarkdown, DestinationDelimiter, encodeDestination, rewriteMarkdown, scanMarkdown, suggestTitle }
+export type { IMarkdownAnalysis, IMarkdownReference, IMarkdownReplacement, IMarkdownScan, ISourceRange }

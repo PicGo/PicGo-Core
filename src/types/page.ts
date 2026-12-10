@@ -14,7 +14,7 @@ export enum PageAssetKind {
   Other = 'other'
 }
 
-/** The Markdown construct a local file was found in. */
+/** Syntax IDs of the built-in Markdown scanner. Scanners registered by plugins use their own IDs. */
 export enum PageReferenceSyntax {
   /** `![alt](path "title")` */
   MarkdownImage = 'markdown-image',
@@ -102,7 +102,10 @@ export enum PageErrorCode {
 
 /** One place a local file is referenced from. */
 export interface IPageReference {
-  syntax: PageReferenceSyntax
+  /** ID the reference scanner was registered with; `markdown` for the built-in scanner, `cover` for the cover. */
+  scanner: string
+  /** Syntax ID reported by the scanner, e.g. a `PageReferenceSyntax` value. */
+  syntax: string
   /** The path exactly as written in the Markdown (without `<>` or quotes). */
   rawPath: string
   /** 1-based line of the path in the Markdown. 0 for the cover. */
@@ -111,6 +114,88 @@ export interface IPageReference {
   column: number
   /** Lower-case tag name for `HtmlAttribute` references. */
   tagName?: string
+}
+
+/** Codes of `IPageScanWarning`. */
+export enum PageScanWarningCode {
+  /** A reference scanner threw; its references were left out. */
+  ScannerFailed = 'SCANNER_FAILED',
+  /** A scanner returned a reference with an invalid range or path; it was left out. */
+  InvalidReference = 'INVALID_REFERENCE',
+  /** A scanner's rewrite hook threw; the reference kept its original text. */
+  RewriteFailed = 'REWRITE_FAILED'
+}
+
+/** A problem with a reference scanner. The scan or save continues without the affected references. */
+export interface IPageScanWarning {
+  code: PageScanWarningCode
+  scanner: string
+  message: string
+}
+
+/** `[start, end)` offsets in the Markdown text. */
+export interface IPageSourceRange {
+  start: number
+  end: number
+}
+
+/** Input of `IPageReferenceScanner.scan`. */
+export interface IPageReferenceScanContext {
+  /** The Markdown text, exactly as read (a leading BOM included). */
+  markdown: string
+  /**
+   * `markdown` with every skipped range replaced by spaces (line breaks kept), so offsets are the same. Match on this
+   * text to ignore code and comments for free.
+   */
+  maskedMarkdown: string
+  /** Front matter, fenced and indented code, inline code, HTML comments and a leading BOM. References inside are dropped. */
+  skippedRanges: readonly IPageSourceRange[]
+  /** Absolute path of the Markdown file. */
+  markdownPath: string
+  /** Directory relative paths resolve against. */
+  directory: string
+}
+
+/** A reference found by a scanner. */
+export interface IPageScannedReference {
+  /** Range that `rewrite` replaces. `raw` must equal `markdown.slice(start, end)`. */
+  start: number
+  end: number
+  raw: string
+  /** Path to resolve: relative to `directory`, absolute, or a `file:` URL. Remote URLs are ignored. */
+  path: string
+  /** Syntax ID shown to users, e.g. `obsidian-embed`. */
+  syntax: string
+  /** File kinds this reference accepts; files of other kinds are ignored. Omit to accept any file (non-media files are reported as unsupported). */
+  kinds?: PageAssetKind[]
+  tagName?: string
+  /** Scanner-private data for `rewrite`. */
+  data?: unknown
+}
+
+/**
+ * Finds local file references in Markdown. Register one with `ctx.helper.pageReferenceScanner.register(id, scanner)`
+ * from a plugin to support another syntax, e.g. Obsidian embeds.
+ */
+export interface IPageReferenceScanner {
+  scan: (context: IPageReferenceScanContext) => IPageScannedReference[] | Promise<IPageScannedReference[]>
+  /**
+   * Returns the text that replaces `[reference.start, reference.end)` once the file is uploaded to `url`. It must be
+   * Markdown or HTML that Pages renders. Defaults to `url` itself.
+   */
+  rewrite?: (reference: IPageScannedReference, url: string) => string
+}
+
+/** `ctx.helper.pageReferenceScanner`. Scanners run in registration order; the built-in `markdown` scanner is always first. */
+export interface IPageReferenceScannerRegistry {
+  /** Registers a scanner. Inside a plugin's `register`, the scanner is owned by that plugin and removed with it. */
+  register: (id: string, scanner: IPageReferenceScanner) => void
+  /** Removes the scanners owned by a plugin name, or the scanner with this ID. The built-in scanner cannot be removed. */
+  unregister: (nameOrId: string) => void
+  getName: () => string
+  get: (id: string) => IPageReferenceScanner | undefined
+  getList: () => IPageReferenceScanner[]
+  getIdList: () => string[]
 }
 
 export interface IPageLocalFile {
@@ -144,6 +229,8 @@ export interface IPageScanResult {
   coverUrl: string | null
   /** The uploader that `save` will use. */
   uploader: IPageUploaderInfo
+  /** Reference scanners that failed or returned invalid references. */
+  warnings: IPageScanWarning[]
 }
 
 /**
@@ -240,6 +327,8 @@ export interface IPageSaveResult {
   /** Referenced files that do not exist; references keep their local path. */
   missing: IPageFileResult[]
   skipped: IPageSkippedFile[]
+  /** Scanner problems from the scan and the rewrite. */
+  warnings: IPageScanWarning[]
 }
 
 export interface IPagePendingOperation {

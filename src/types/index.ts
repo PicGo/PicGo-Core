@@ -2,7 +2,7 @@ import { Command } from 'commander'
 import { Inquirer } from 'inquirer'
 import { IRequestPromiseOptions } from './oldRequest'
 import type { Env, Handler, Hono, MiddlewareHandler } from 'hono'
-import type { ICloudPageManager } from './page'
+import type { ICloudPageManager, IPageReferenceScannerRegistry } from './page'
 
 export * from './page'
 
@@ -659,6 +659,8 @@ export interface IHelper {
   beforeUploadPlugins: ILifecyclePlugins
   afterUploadPlugins: ILifecyclePlugins
   afterFinishPlugins: ILifecyclePlugins
+  /** Markdown reference scanners of the Cloud Page workflow (`ctx.cloud.page`). */
+  pageReferenceScanner: IPageReferenceScannerRegistry
 }
 
 export interface ICommander extends ILifecyclePlugins {
