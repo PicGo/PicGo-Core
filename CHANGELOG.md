@@ -1,3 +1,12 @@
+## :tada: 3.3.2 (2026-12-12)
+
+
+### :sparkles: Features
+
+* **cloud:** search pages by title in page list ([#217](https://github.com/PicGo/PicGo-Core/issues/217)) ([9633c3e](https://github.com/PicGo/PicGo-Core/commit/9633c3e))
+
+
+
 ## :tada: 3.3.1 (2026-12-12)
 
 
