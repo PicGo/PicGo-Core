@@ -1,3 +1,12 @@
+## :tada: 3.3.3 (2026-12-12)
+
+
+### :sparkles: Features
+
+* **server:** add PicGo Cloud Page routes to the local server ([#218](https://github.com/PicGo/PicGo-Core/issues/218)) ([f055cf9](https://github.com/PicGo/PicGo-Core/commit/f055cf9))
+
+
+
 ## :tada: 3.3.2 (2026-12-12)
 
 
