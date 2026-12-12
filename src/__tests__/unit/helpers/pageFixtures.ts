@@ -36,6 +36,8 @@ class FakeHub {
   pageAuthoringEnabled: boolean | undefined = true
   forbidPages = false
   pageLimit = 100
+  /** Answer page lists like a Hub without `matchedTotal`. */
+  omitMatchedTotal = false
   /** Throw this once for the next request whose `method path` matches. */
   failures = new Map<string, unknown>()
   /** How many times a failure in `failures` is thrown (default once). */
@@ -92,7 +94,7 @@ class FakeHub {
       const all = Array.from(this.pages.keys()).map(pageId => this.summary(pageId))
       const q = typeof input.params?.q === 'string' ? input.params.q.toLowerCase() : ''
       const items = all.filter(item => String(item.title).toLowerCase().includes(q))
-      return { success: true, data: { items, total: all.length, hasMore: false, pageLimit: this.pageLimit, limit: input.params?.limit, offset: input.params?.offset } }
+      return { success: true, data: { items, total: all.length, ...(this.omitMatchedTotal ? {} : { matchedTotal: items.length }), hasMore: false, pageLimit: this.pageLimit, limit: input.params?.limit, offset: input.params?.offset } }
     }
     const page = this.pages.get(id)
     if (!page) throw hubError(404, 'NOT_FOUND', 'Page not found')

@@ -175,7 +175,7 @@ describe('picgo cloud page', () => {
     await run('list', '--search', ' post ')
     expect(lastJson()).toMatchObject({ total: 1, items: [expect.objectContaining({ id: pageId })] })
     await run('list', '--search', 'nothing here')
-    expect(lastJson()).toMatchObject({ total: 1, hasMore: false, items: [] })
+    expect(lastJson()).toMatchObject({ total: 1, matchedTotal: 0, hasMore: false, items: [] })
     expect(hub.calls.filter(call => call.method === 'GET' && call.url === '/api/pages').map(call => call.params)).toEqual([
       { limit: 10, offset: 0 },
       { limit: 20, offset: 0, q: 'post' },

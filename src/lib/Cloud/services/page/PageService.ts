@@ -546,9 +546,11 @@ class PageService implements ICloudPageManager {
     const raw = await this.api('GET', '', undefined, { limit, offset, ...(search === '' ? {} : { q: search }) })
     const data = isRecord(raw) ? raw : {}
     const items = Array.isArray(data.items) ? data.items.map(parseSummary) : []
+    const total = toInteger(data.total, items.length)
     return {
       items,
-      total: toInteger(data.total, items.length),
+      total,
+      matchedTotal: toNullableInteger(data.matchedTotal) ?? (search === '' ? total : null),
       hasMore: data.hasMore === true,
       pageLimit: toNullableInteger(data.pageLimit),
       limit: toInteger(data.limit, limit),

@@ -543,7 +543,7 @@ describe('status, publish and withdraw', () => {
     await expectPageError(fake.page.bind(other, '00000000-0000-4000-8000-000000000000'), PageErrorCode.NotFound)
 
     const list = await fake.page.list({ limit: 5 })
-    expect(list).toMatchObject({ total: 1, hasMore: false, pageLimit: 100, limit: 5, offset: 0 })
+    expect(list).toMatchObject({ total: 1, matchedTotal: 1, hasMore: false, pageLimit: 100, limit: 5, offset: 0 })
     expect(list.items[0]).toMatchObject({ id: saved.page.id, title: 'Release notes', status: PageStatus.Draft })
     expect(hub.calls.find(call => call.method === 'GET' && call.url === '/api/pages')?.params).toEqual({ limit: 5, offset: 0 })
     expect(await fake.page.get(saved.page.id)).toMatchObject({ id: saved.page.id, previewUrl: expect.any(String) })
@@ -555,9 +555,9 @@ describe('status, publish and withdraw', () => {
       .filter(input => input.method === 'GET' && new URL(input.url).pathname === '/api/pages')
 
     const found = await fake.page.list({ search: '  RELEASE  ' })
-    expect(found).toMatchObject({ total: 1, items: [expect.objectContaining({ id: saved.page.id })] })
+    expect(found).toMatchObject({ total: 1, matchedTotal: 1, items: [expect.objectContaining({ id: saved.page.id })] })
     const missing = await fake.page.list({ search: 'a&b c/100%' })
-    expect(missing).toMatchObject({ total: 1, items: [] })
+    expect(missing).toMatchObject({ total: 1, matchedTotal: 0, items: [] })
     await fake.page.list({ search: '   ' })
     await fake.page.list({ search: '' })
 
@@ -570,6 +570,13 @@ describe('status, publish and withdraw', () => {
     const url = new URL(axios.getUri(listCalls()[1]))
     expect(url.search).toBe('?limit=20&offset=0&q=a%26b+c%2F100%25')
     expect(url.searchParams.get('q')).toBe('a&b c/100%')
+  })
+
+  it('falls back for matchedTotal when an older Hub omits it', async () => {
+    hub.omitMatchedTotal = true
+    expect(await fake.page.list()).toMatchObject({ total: 1, matchedTotal: 1 })
+    expect(await fake.page.list({ search: ' ' })).toMatchObject({ total: 1, matchedTotal: 1 })
+    expect(await fake.page.list({ search: 'release' })).toMatchObject({ total: 1, matchedTotal: null, items: [expect.anything()] })
   })
 
   it('requires a binding', async () => {
