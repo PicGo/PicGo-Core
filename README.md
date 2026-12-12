@@ -259,6 +259,42 @@ The `--format json` output is a single line, e.g.:
 {"status":"logged_in","loggedIn":true,"user":"someone","plan":1}
 ```
 
+#### Publish Markdown as a PicGo Cloud Page
+
+> Pages are in limited preview. Accounts without access get the `PAGE_AUTHORING_DISABLED` error.
+
+`picgo cloud page save` scans a local Markdown file for the local files it references, uploads them with your current uploader (the same pipeline as `picgo upload`, so plugins and transformers apply), replaces the references with the returned URLs and saves the result as a private page draft. The original file is never modified.
+
+```bash
+picgo cloud login
+
+# See what would be uploaded, without uploading
+picgo cloud page scan ./post.md
+
+# Upload after confirming the list, save the draft and open its preview
+picgo cloud page save ./post.md --cover ./cover.png --open
+
+# Publish the saved draft, or take it offline again
+picgo cloud page publish ./post.md
+picgo cloud page withdraw ./post.md
+
+# Page state, preview/editor/public URLs and pending operations
+picgo cloud page status ./post.md
+picgo cloud page list
+```
+
+Found references: `![alt](path "title")` (also `<path with spaces>`), reference images `![alt][ref]` with `[ref]: path`, links to audio or video files, standalone or inside a sentence (`[clip](./clip.mp4)`; Pages shows a standalone link as a player and an inline one as a normal link), and the `src` of HTML `<img>`, `<video>`, `<audio>` and `<source>` tags. Code blocks, inline code, HTML comments and front matter are skipped. Paths are resolved relative to the Markdown file; absolute paths, Windows paths and `file://` URLs also work, and `%20`-style encoding is decoded. Only image, video and audio files are uploaded. Missing files and files you did not approve keep their local path, and so do files whose upload failed: the page is still saved and the failures are listed (exit code 1).
+
+- Results are JSON on stdout. The file list, prompts and progress go to stderr. Errors print `{"error":{"code","message","details"}}` on stderr with exit code 1.
+- `save` and `publish` ask for confirmation. Pass `--yes` to skip it; without a terminal, `--yes` is required.
+- `--cover <file-or-url>` takes a URL or a file path relative to the current directory; a local cover is uploaded like the other files. `--no-cover` removes it.
+- `--uploader`, `--configName` and `--configId` pick another uploader configuration, as in `picgo upload`.
+- Uploads are cached by file content and uploader configuration, so unchanged files are not uploaded again. Switching or reconfiguring the uploader uploads them again; `--force-upload` always does.
+- A copy of the rewritten Markdown is written next to the original as `<name>.picgo.md`. Set `settings.picgoCloud.pageLocalCopy` to `false` in the config file to turn it off (the PicGo app uses the same key), or pass `--no-local-copy` / `--local-copy` for one run.
+- The file is bound to its page per PicGo Cloud account. `save` refuses to overwrite a draft that was edited elsewhere (use `--replace-cloud-draft` after reviewing it), and `publish` refuses a draft that changed elsewhere or a Markdown file that changed after the last save (`--ignore-local-changes` publishes the saved draft anyway). `--new-page` saves as a new page; `bind <md> --page <id>` connects a moved file to an existing page.
+- A publish or withdraw that fails without a definite answer (network error, 429, 5xx) is retried twice with the same request key. If it still fails, running the command again retries it, and `status --forget-pending <key>` drops it locally.
+- Saving a file whose draft is already in the cloud does not create a new draft version; the result has `unchanged: true`.
+
 #### Inspect current module config
 
 Use `picgo get` to read the currently selected picgo modules. Each subcommand supports `--format pretty|json` (defaults to `pretty`).
@@ -393,6 +429,114 @@ try {
 ```
 
 Invalid upload options reject the upload promise before processing inputs. Error codes are `INVALID_UPLOAD_OPTION`, `UNKNOWN_UPLOADER`, `UPLOAD_CONFIG_NOT_FOUND`, and `UPLOAD_CONFIG_AMBIGUOUS`. Temporary `setConfig`/`unsetConfig` calls on a scoped upload context affect that upload only; explicit `saveConfig`/`removeConfig` calls remain persistent. Existing SDK calls without upload options keep their behavior.
+
+#### Publish an HTML file as a PicGo Cloud Page
+
+The same commands accept an `.html`/`.htm` file. PicGo uploads its local media with your current uploader, inlines everything else, and saves one self-contained HTML string as the draft (written next to the original as `<name>.picgo.html`, controlled by the same `settings.picgoCloud.pageLocalCopy` switch).
+
+```bash
+picgo cloud page scan ./site/index.html     # media to upload, files to inline, warnings
+picgo cloud page save ./site/index.html --open
+picgo cloud page publish ./site/index.html
+```
+
+- **Uploaded media.** These are uploaded:
+  - `img src`/`srcset`, `video src`/`poster`, `audio src`, `source src`/`srcset`;
+  - `link rel="icon"`/`apple-touch-icon` `href`, `input type="image"` `src`, `<meta property="og:image">`;
+  - CSS `url()` in `<style>`, `style=""` and inlined stylesheets;
+  - string literals in scripts that name an existing local image, video or audio file.
+- **Inlined files.**
+  - Local `<link rel="stylesheet">` becomes `<style>`. Local `@import` is inlined recursively and `url()` paths are re-based on the page.
+  - Fonts referenced from CSS become `data:` URIs.
+  - Classic `<script src>` is inlined, or loaded from a `data:` URL when it has `defer`/`async`.
+  - Local ES modules (`<script type="module" src>`, static `import`/`export from`, literal `import()`) become `data:` URLs under bare names `picgo-local/<path>` in one `<script type="importmap">`, merged into an existing one.
+  - JSON/text data files named by script literals (for example `fetch("data.json")`) become `data:` URLs.
+- **Path resolution.** Paths starting with `/` are tried against the page directory first. Script literals resolve against the page, then against the script.
+- **Not resolved.** Paths built at runtime (`'img/' + name`, `` `${dir}/a.png` ``, `import(expr)`) cannot be resolved and are reported as `DYNAMIC_PATH` warnings with file and line. Missing local stylesheets and scripts are reported as `INLINE_FAILED`.
+- **Not scanned.** `<template>` and `<noscript>` contents are scanned like the rest of the page. Comments, `<textarea>`, `<title>` and non-JavaScript scripts (for example `application/ld+json`) are not scanned, and neither are `<a href>`, `<object>`, `<embed>`, `<track>` and `<iframe>`.
+- **Title and cover.** Without `--title`/`--cover`, Hub takes them from `<title>` and `og:image`.
+- **Size limit.** The result must stay under 20 MiB of UTF-8 (`PAGE_HTML_TOO_LARGE`).
+- **Source type.** A page keeps its source type. Saving an HTML file into a Markdown page (or the other way round) fails with `PAGE_SOURCE_TYPE_MISMATCH`; use `--new-page`.
+
+#### Cloud Page API
+
+`picgo.cloud.page` exposes the same workflow without printing or prompting, for apps that show their own confirmation UI:
+
+```js
+import { PicGo, PageError, PageErrorCode, PageFileStatus, IBuildInEvent } from 'picgo'
+
+const picgo = new PicGo()
+picgo.on(IBuildInEvent.CLOUD_PAGE_UPLOAD_PROGRESS, (progress) => {
+  console.log(progress.index, progress.total, progress.stage, progress.file.displayPath)
+})
+
+const scan = await picgo.cloud.page.scan('/notes/post.md', { cover: '/notes/cover.png' })
+const ready = scan.files.filter(file => file.status === PageFileStatus.Ready)
+// ...let the user confirm `ready`, then:
+try {
+  const result = await picgo.cloud.page.save('/notes/post.md', {
+    approvedFiles: ready.map(file => file.path),
+    cover: '/notes/cover.png'
+  })
+  console.log(result.page.previewUrl, result.uploaded, result.failed, result.localCopyPath)
+  await picgo.cloud.page.publish('/notes/post.md', { expectedDraftVersion: result.page.draftVersion })
+} catch (error) {
+  if (error instanceof PageError && error.code === PageErrorCode.DraftConflict) {
+    // the draft was edited elsewhere
+  }
+}
+```
+
+`approvedFiles` may also be a callback that receives the scan made by `save` and returns the approved paths, or `false` to cancel. Other methods: `getAccess`, `getStatus`, `forgetPending`, `bind`, `withdraw`, `list` and `get`.
+
+##### Support another Markdown syntax
+
+References are found by scanners registered in `ctx.cloud.page.referenceScanners`. The built-in `markdown` and `html` scanners are always registered first and cannot be removed. A scanner applies to the source types in its `sourceTypes` (`PageSourceType.Markdown` when omitted). A plugin can add a scanner for another syntax (for example Obsidian embeds) from its `register` function. Registering needs no login or network, and the scanner is removed when the plugin is unregistered. The registry also has `unregister(id)`, `get(id)`, `getList()` and `getIdList()`.
+
+```js
+module.exports = (ctx) => ({
+  register () {
+    ctx.cloud.page.referenceScanners.register('obsidian-embed', {
+      // Match on `maskedSource`: code, front matter and comments are already blanked out, offsets are unchanged.
+      scan ({ source, maskedSource }) {
+        return [...maskedSource.matchAll(/!\[\[([^\]|\n]+)(?:\|(\d+))?\]\]/g)].map((match) => ({
+          start: match.index,
+          end: match.index + match[0].length,
+          raw: source.slice(match.index, match.index + match[0].length),
+          path: match[1],
+          syntax: 'obsidian-embed',
+          data: { width: match[2] }
+        }))
+      },
+      // Pages does not render wiki embeds, so replace the whole embed with standard syntax.
+      rewrite (reference, url) {
+        return reference.data.width ? `<img src="${url}" width="${reference.data.width}">` : `![](${url})`
+      }
+    })
+  }
+})
+```
+
+A reference gives the exact `[start, end)` range it replaces, the `raw` text, the `path` to resolve and a `syntax` ID. It can also give `kinds` to accept only some file kinds. `rewrite` returns the text that replaces the range once the file is uploaded; without it the range is replaced by the URL.
+
+Scanners run in registration order. References overlapping code, front matter or comments are dropped. When references overlap, the earlier-registered scanner wins. A scanner that throws, returns an invalid range or has a failing `rewrite` is reported in `warnings` and the save continues without it. Each reference in a scan reports its `scanner` and `syntax`.
+
+##### Use the scanner without PicGo: `picgo/page-scanner`
+
+`picgo/page-scanner` contains only the pure parts: the built-in Markdown and HTML scanners, skipped ranges and masked text, the merge rules, the byte-preserving rewrite, and `inlineHtml(html, { htmlPath, readFile, exists?, mediaUrl? })`, which inlines an HTML page through the file reader you pass in. It has no Node.js, file system, network or PicGo context dependencies, so clients that cannot run PicGo (for example an Obsidian mobile plugin) can find references and rewrite them the same way.
+
+```js
+import { builtInScanner, createScanContext, rewriteMarkdown, rewriteReference, runReferenceScanners } from 'picgo/page-scanner'
+
+const { references, warnings } = await runReferenceScanners(
+  [{ id: 'markdown', scanner: builtInScanner } /*, your own scanners */],
+  createScanContext(markdown)
+)
+// Upload the files at `references[i].reference.path` yourself, then:
+const result = rewriteMarkdown(markdown, references.map(item => ({
+  start: item.reference.start, end: item.reference.end, text: rewriteReference(item, urlFor(item.reference.path))
+})))
+```
 
 ## Development
 

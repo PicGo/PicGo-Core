@@ -4,6 +4,8 @@ export const PICGO_CLOUD_IMPORT_LOG_FILE = 'picgo-cloud-import-list.log'
 export const PICGO_CLOUD_IMPORT_PENDING_FILE = 'picgo-cloud-import-list-pending.json'
 export const PICGO_CLOUD_AUTO_IMPORT_PLUGIN = 'picgoCloudAutoImport'
 export const PICGO_CLOUD_MULTIPART_PENDING_FILE = 'picgo-cloud-multipart-pending.json'
+/** Upload cache of the Cloud Page workflow: content hash + uploader identity -> URL. */
+export const PICGO_CLOUD_PAGE_UPLOAD_CACHE_FILE = 'picgo-cloud-page-upload-cache.json'
 
 /** Bytes per megabyte. Reused by anything that formats / compares file sizes. */
 export const BYTES_PER_MB = 1024 * 1024

@@ -18,6 +18,8 @@ export enum IBuildInEvent {
   AFTER_UPLOAD = 'afterUpload',
   CLOUD_IMPORT_PROGRESS = 'cloudImportProgress',
   CLOUD_ALBUM_UPDATED = 'cloudAlbumUpdated',
+  /** Per-file progress of `ctx.cloud.page.save`; payload is `IPageUploadProgress`. */
+  CLOUD_PAGE_UPLOAD_PROGRESS = 'cloudPageUploadProgress',
   FINISHED = 'finished',
   INSTALL = 'install',
   UNINSTALL = 'uninstall',

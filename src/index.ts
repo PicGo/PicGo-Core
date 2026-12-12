@@ -19,6 +19,10 @@ export {
   UploadOptionErrorCode
 } from './lib/UploadOption'
 export { CloudManager } from './lib/Cloud'
+export { PageService, PAGE_LOCAL_COPY_CONFIG_KEY, getSourceType as getPageSourceType } from './lib/Cloud/services/page/PageService'
+export { PageError, isPageError } from './lib/Cloud/services/page/errors'
+export { PageReferenceScanners } from './lib/Cloud/services/page/referenceScanners'
+export { BUILT_IN_SCANNER_ID } from './lib/Cloud/services/page/scannerMerge'
 export {
   ConfigSyncManager,
   SyncStatus,

@@ -6,6 +6,30 @@
   "main": "dist/index.cjs.js",
   "module": "dist/index.esm.js",
   "typings": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "module": "./dist/index.esm.js",
+      "default": "./dist/index.cjs.js"
+    },
+    "./page-scanner": {
+      "types": "./dist/page-scanner.d.ts",
+      "module": "./dist/page-scanner.esm.js",
+      "default": "./dist/page-scanner.cjs.js"
+    },
+    "./package.json": "./package.json",
+    "./dist/index.cjs": "./dist/index.cjs.js",
+    "./dist/index.esm": "./dist/index.esm.js",
+    "./dist/*": {
+      "types": [
+        "./dist/*.d.ts",
+        "./dist/*/index.d.ts",
+        "./dist/*"
+      ],
+      "default": "./dist/*"
+    },
+    "./*": "./*"
+  },
   "homepage": "https://picgo.app/",
   "bin": {
     "picgo": "./bin/picgo"
@@ -17,7 +41,7 @@
     "start": "node ./bin/picgo",
     "lint": "pnpm lint:dpdm && tsc --noEmit && eslint src --ext .ts --ignore-pattern 'src/**/__tests__/**' --ignore-pattern 'src/**/*.spec.ts' --fix",
     "test": "vitest run",
-    "build": "cross-env NODE_ENV=production rimraf ./dist && rollup -c rollup.config.js",
+    "build": "cross-env NODE_ENV=production rimraf ./dist && rollup -c rollup.config.js && node scripts/check-page-scanner.cjs",
     "dev": "cross-env NODE_ENV=development rollup -c rollup.config.js -w",
     "patch": "npm version patch && git push origin master && git push origin --tags",
     "minor": "npm version minor && git push origin master && git push origin --tags",

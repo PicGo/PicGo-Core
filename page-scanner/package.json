@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "main": "../dist/page-scanner.cjs.js",
+  "module": "../dist/page-scanner.esm.js",
+  "types": "../dist/page-scanner.d.ts"
+}
