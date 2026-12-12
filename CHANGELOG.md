@@ -1,3 +1,12 @@
+## :tada: 3.3.4 (2026-12-12)
+
+
+### :bug: Bug Fixes
+
+* **page:** keep the page title and cover when a save omits them ([#219](https://github.com/PicGo/PicGo-Core/issues/219)) ([d3649f6](https://github.com/PicGo/PicGo-Core/commit/d3649f6))
+
+
+
 ## :tada: 3.3.3 (2026-12-12)
 
 
