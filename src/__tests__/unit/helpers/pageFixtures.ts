@@ -104,8 +104,17 @@ class FakeHub {
       if (data.draftVersion !== page.draftVersion) throw hubError(409, 'PAGE_DRAFT_CONFLICT', 'Draft was changed')
       if ((page.sourceType === 'html') !== ('html' in data)) throw hubError(400, 'INVALID_REQUEST', 'Invalid page request')
       if (page.sourceType === 'html') {
-        page.html = String(data.html)
-        page.draft = { title: (data.title as string | null) ?? '', markdown: '', coverUrl: (data.coverUrl as string | null) }
+        const coverUrl = data.coverUrl as string | null
+        if (coverUrl && !coverUrl.startsWith('https:')) throw hubError(400, 'INVALID_REQUEST', 'Use an https URL for the cover')
+        // Like Hub: a null title or cover is read from the document on the first save and kept after that; an empty
+        // cover removes it.
+        const hasContent = page.draftVersion > 0
+        const html = String(data.html)
+        const title = (data.title as string | null)
+          ?? (hasContent ? page.draft.title : /<title>([^<]*)<\/title>/i.exec(html)?.[1].trim() ?? '')
+        const declaredCover = /<meta property="og:image" content="(https:[^"]+)">/i.exec(html)?.[1] ?? null
+        page.html = html
+        page.draft = { title, markdown: '', coverUrl: coverUrl === null ? (hasContent ? page.draft.coverUrl : declaredCover) : coverUrl || null }
         page.draftVersion++
         return { success: true, data: this.detail(id) }
       }
@@ -135,9 +144,16 @@ class FakeHub {
 
   /** Simulates an edit in the Portal. */
   editElsewhere (id: string, markdown: string): void {
+    this.editDraftElsewhere(id, { markdown })
+  }
+
+  /** Simulates a Portal edit of any draft field, such as the title, the cover or the HTML. */
+  editDraftElsewhere (id: string, changes: Partial<IFakePage['draft']> & { html?: string }): void {
     const page = this.pages.get(id)
     if (!page) throw new Error('missing page')
-    page.draft = { ...page.draft, markdown }
+    const { html, ...draft } = changes
+    if (html !== undefined) page.html = html
+    page.draft = { ...page.draft, ...draft }
     page.draftVersion++
   }
 
@@ -171,9 +187,9 @@ class FakeHub {
     if (!page) throw new Error('missing page')
     const draft = page.sourceType === 'html'
       ? {
-          title: page.draft.title || null,
+          title: page.draft.title,
           coverUrl: page.draft.coverUrl,
-          contentHash: createHash('sha256').update(page.html, 'utf8').digest('hex'),
+          contentHash: page.draftVersion === 0 ? null : createHash('sha256').update(page.html, 'utf8').digest('hex'),
           size: Buffer.byteLength(page.html)
         }
       : { ...page.draft }

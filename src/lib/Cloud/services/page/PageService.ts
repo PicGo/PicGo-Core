@@ -103,6 +103,7 @@ interface IHubDraft {
   markdown: string
   /** HTML pages: lowercase hex SHA-256 of the UTF-8 HTML. */
   contentHash: string | null
+  /** HTML saves send `''` to remove the cover; Hub then reports `null`. */
   coverUrl: string | null
 }
 
@@ -196,7 +197,7 @@ const parseDetail = (raw: unknown): IHubPageDetail => {
     title: typeof draftData.title === 'string' ? draftData.title : summary.sourceType === PageSourceType.Html ? null : summary.title,
     markdown: typeof draftData.markdown === 'string' ? draftData.markdown : '',
     contentHash: toNullableString(draftData.contentHash),
-    coverUrl: toNullableString(draftData.coverUrl)
+    coverUrl: toNullableString(draftData.coverUrl) || null
   }
   return {
     page: {
@@ -222,13 +223,20 @@ const parsePublication = (raw: unknown): IHubPublication => {
 }
 
 /**
- * What this file last sent or accepted, to tell a lost save response from an edit elsewhere. HTML pages use the
- * content hash only, because Hub may fill a missing title or cover from the HTML.
+ * The content this file last sent or accepted, to tell a lost save response from an edit elsewhere. Title and cover
+ * are left out: a save without them keeps the cloud ones, so changing them elsewhere is not a conflict.
  */
 const digestDraft = (sourceType: PageSourceType, draft: IHubDraft): string => {
   return sourceType === PageSourceType.Html
     ? sha256(JSON.stringify(['html', draft.contentHash]))
-    : sha256(JSON.stringify([draft.title, draft.markdown, draft.coverUrl]))
+    : sha256(JSON.stringify(['markdown', draft.markdown]))
+}
+
+/** The cloud draft is the one this file last sent or accepted. Also accepts Markdown digests of bindings written before 3.3.4. */
+const isAcknowledgedDraft = (sourceType: PageSourceType, draft: IHubDraft, acknowledged: string | undefined): boolean => {
+  if (acknowledged === undefined) return false
+  if (digestDraft(sourceType, draft) === acknowledged) return true
+  return sourceType === PageSourceType.Markdown && sha256(JSON.stringify([draft.title, draft.markdown, draft.coverUrl])) === acknowledged
 }
 
 /** Everything a save sends except the version; HTML content by its hash. */
@@ -236,9 +244,9 @@ const digestSentDraft = (draft: IHubDraft): string => {
   return sha256(JSON.stringify([draft.title, draft.coverUrl, draft.contentHash ?? draft.markdown]))
 }
 
-/** The server draft already equals the draft a save would send. */
+/** The server draft already equals the draft a save would send. An empty cover (removed) equals no cover. */
 const isSameDraft = (sourceType: PageSourceType, draft: IHubDraft, server: IHubDraft): boolean => {
-  if (draft.coverUrl !== server.coverUrl || (draft.title ?? null) !== (server.title ?? null)) return false
+  if ((draft.coverUrl || null) !== (server.coverUrl || null) || (draft.title ?? null) !== (server.title ?? null)) return false
   return sourceType === PageSourceType.Html
     ? draft.contentHash !== null && draft.contentHash === server.contentHash
     : draft.markdown === server.markdown
@@ -339,7 +347,7 @@ class PageService implements ICloudPageManager {
       binding.sourceType = binding.created ? binding.sourceType : sourceType
       const server = await this.ensurePage(binding, existing, options.newPage === true, write)
       this.requireSourceType(server.page.sourceType, sourceType)
-      if (server.page.draftVersion !== binding.draftVersion && digestDraft(sourceType, server.draft) !== binding.acknowledgedDraft
+      if (server.page.draftVersion !== binding.draftVersion && !isAcknowledgedDraft(sourceType, server.draft, binding.acknowledgedDraft)
         && options.replaceCloudDraft !== true) {
         throw this.error(PageErrorCode.DraftConflict, {}, {
           details: { draftVersion: server.page.draftVersion, savedDraftVersion: binding.draftVersion }
@@ -386,6 +394,14 @@ class PageService implements ICloudPageManager {
       const content = rewritten.replace(/^\uFEFF/, '')
       const coverFile = [...outcome.uploaded, ...outcome.cached].find(file => file.isCover)
       const givenCover = typeof options.cover === 'string' ? scanned.scan.coverUrl ?? coverFile?.url ?? null : null
+      const givenTitle = options.title?.trim() || null
+      // A title or cover that is not given keeps the page's current one, so only the content decides whether a save is
+      // a change. A new page takes them from the document instead: an HTML page whose HTML was never saved (as Hub
+      // decides it), or a Markdown page at draft version 0 without a title (a copy of a page starts at version 0 too,
+      // but carries its source's title, so it keeps it).
+      const isNewPage = sourceType === PageSourceType.Html
+        ? server.draft.contentHash === null
+        : server.page.draftVersion === 0 && !server.draft.title
       let draft: IHubDraft
       let body: Record<string, unknown>
       if (sourceType === PageSourceType.Html) {
@@ -393,18 +409,20 @@ class PageService implements ICloudPageManager {
         if (size > MAX_HTML_BYTES) {
           throw this.error(PageErrorCode.HtmlTooLarge, { limit: String(MAX_HTML_BYTES) }, { details: { size, limitBytes: MAX_HTML_BYTES } })
         }
-        // Without a title or cover, Hub takes them from <title> and og:image.
-        draft = { title: options.title?.trim() || null, markdown: '', contentHash: sha256(content), coverUrl: givenCover }
+        // On a new page Hub reads a null title or cover from <title> and og:image. An empty cover removes it, even
+        // when the document has og:image; it is also what the `sentDraft` digest records, unlike "from the document".
+        const coverUrl = options.cover === null ? '' : givenCover ?? (isNewPage ? null : server.draft.coverUrl)
+        draft = { title: givenTitle ?? (isNewPage ? null : server.draft.title), markdown: '', contentHash: sha256(content), coverUrl }
         body = { draftVersion: server.page.draftVersion, title: draft.title, html: content, coverUrl: draft.coverUrl }
       } else {
-        const coverUrl = options.cover === undefined
-          ? server.draft.coverUrl
-          : options.cover === null ? null : givenCover ?? server.draft.coverUrl
-        draft = { title: options.title?.trim() || scanned.scan.suggestedTitle, markdown: content, contentHash: null, coverUrl }
+        const coverUrl = options.cover === null ? null : givenCover ?? server.draft.coverUrl
+        const title = givenTitle ?? (isNewPage ? scanned.scan.suggestedTitle : server.draft.title ?? scanned.scan.suggestedTitle)
+        draft = { title, markdown: content, contentHash: null, coverUrl }
         body = { draftVersion: server.page.draftVersion, title: draft.title, markdown: draft.markdown, coverUrl: draft.coverUrl }
       }
       // Nothing to save when the cloud draft already is what this save would send: the same draft as on the server,
-      // or the draft this file last sent, with no edits elsewhere since. The draft version is then not bumped.
+      // or the draft this file last sent, with no edits elsewhere since. The draft version is then not bumped. Both
+      // compare the resolved draft, so a title or cover that is not given never counts as a change.
       const sentDraft = digestSentDraft(draft)
       const unchanged = isSameDraft(sourceType, draft, server.draft)
         || (server.page.draftVersion === binding.draftVersion && binding.sentDraft === sentDraft)

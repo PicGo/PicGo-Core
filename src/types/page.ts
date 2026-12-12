@@ -279,7 +279,7 @@ export interface IPageScanResult {
   /** Path of the source file (Markdown or HTML). */
   markdownPath: string
   sourceType: PageSourceType
-  /** Markdown: first level-1 heading, or the file name. HTML: `<title>` (Hub extracts it when no title is given). */
+  /** Markdown: first level-1 heading, or the file name. HTML: `<title>`. The title a save gives a new page. */
   suggestedTitle: string
   /** HTML pages: local stylesheets, scripts, modules, fonts and data files that will be inlined. `null` for Markdown. */
   inline: IPageInlinePlan | null
@@ -316,9 +316,15 @@ export interface IPageSaveOptions extends Omit<IPageScanOptions, 'cover'> {
    * scan made by this save. Files not approved keep their local path in the Markdown.
    */
   approvedFiles: string[] | PageFileApprover
-  /** Cover: URL or local path as in `IPageScanOptions.cover`. `null` removes the cover; omit to keep the current one. */
+  /**
+   * Cover: URL or local path as in `IPageScanOptions.cover`. Omit to keep the page's current cover; a new HTML page
+   * takes `og:image`. `null` removes the cover, even when an HTML page declares `og:image`.
+   */
   cover?: string | null
-  /** Page title. Defaults to the first level-1 heading, then the file name. */
+  /**
+   * Page title. Omit to keep the page's current title; a new page takes the first level-1 heading (then the file name)
+   * of Markdown, or the `<title>` of HTML. A changed heading or `<title>` therefore only changes the title when given.
+   */
   title?: string
   /** Bind the file to a new page instead of updating the bound one. */
   newPage?: boolean
