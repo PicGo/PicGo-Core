@@ -449,11 +449,16 @@ export interface IPagePublicationResult {
 export interface IPageListQuery {
   limit?: number
   offset?: number
+  /** Case-insensitive substring of the page title. Trimmed; empty lists all pages. `total` and `pageLimit` still count every page. */
+  search?: string
 }
 
 export interface IPageListResult {
   items: IPageSummary[]
+  /** All pages of the account, ignoring `search`. */
   total: number
+  /** Pages matching `search` (equals `total` without one). `null` when an older Hub did not report it for a search. */
+  matchedTotal: number | null
   hasMore: boolean
   pageLimit: number | null
   limit: number

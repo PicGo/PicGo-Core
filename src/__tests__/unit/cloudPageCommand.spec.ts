@@ -171,6 +171,16 @@ describe('picgo cloud page', () => {
 
     await run('list', '--limit', '10')
     expect(lastJson()).toMatchObject({ total: 1, limit: 10, items: [expect.objectContaining({ id: pageId })] })
+
+    await run('list', '--search', ' post ')
+    expect(lastJson()).toMatchObject({ total: 1, items: [expect.objectContaining({ id: pageId })] })
+    await run('list', '--search', 'nothing here')
+    expect(lastJson()).toMatchObject({ total: 1, matchedTotal: 0, hasMore: false, items: [] })
+    expect(hub.calls.filter(call => call.method === 'GET' && call.url === '/api/pages').map(call => call.params)).toEqual([
+      { limit: 10, offset: 0 },
+      { limit: 20, offset: 0, q: 'post' },
+      { limit: 20, offset: 0, q: 'nothing here' }
+    ])
   })
 
   it('prints scanner warnings on stderr as well as in the JSON result', async () => {
