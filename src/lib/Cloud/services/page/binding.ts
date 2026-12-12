@@ -33,7 +33,7 @@ interface IPageBinding {
   sourceType?: PageSourceType
   /** Draft version last saved or bound from this file. */
   draftVersion: number
-  /** Digest of the draft this file last sent or accepted. A lost save response then does not look like a conflict. */
+  /** Digest of the draft content this file last sent or accepted. A lost save response then does not look like a conflict. */
   acknowledgedDraft?: string
   /** Digest of the title, cover and content this file last sent, to skip saving an unchanged draft. */
   sentDraft?: string

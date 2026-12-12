@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile, mkdir, access } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, readdir, rm, writeFile, mkdir, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import axios from 'axios'
@@ -372,6 +373,8 @@ describe('save', () => {
     const fake = setup()
     await fake.page.save(markdownPath, { approvedFiles: [], cover: 'https://cdn.test/cover.png' })
     expect(lastDraft().coverUrl).toBe('https://cdn.test/cover.png')
+    expect(await fake.page.save(markdownPath, { approvedFiles: [] })).toMatchObject({ unchanged: true, page: { draftVersion: 1 } })
+    await writeFile(markdownPath, '# Release notes\n\nMore')
     await fake.page.save(markdownPath, { approvedFiles: [] })
     expect(lastDraft().coverUrl).toBe('https://cdn.test/cover.png')
     await fake.page.save(markdownPath, { approvedFiles: [], cover: null })
@@ -392,6 +395,44 @@ describe('save', () => {
     const fake = setup()
     await fake.page.save(markdownPath, { approvedFiles: [], title: '  Custom  ' })
     expect(lastDraft().title).toBe('Custom')
+  })
+
+  it('does not count an omitted title as a change after a save that gave it', async () => {
+    const fake = setup()
+    const saved = await fake.page.save(markdownPath, { approvedFiles: [], title: 'Release notes' })
+    expect(await fake.page.save(markdownPath, { approvedFiles: [] })).toMatchObject({ unchanged: true, page: { draftVersion: 1 } })
+    // Another client, such as the desktop app, with its own binding to the same page.
+    const other = setup({ baseDir: path.join(directory, '.other') })
+    await other.page.bind(markdownPath, saved.page.id)
+    expect(await other.page.save(markdownPath, { approvedFiles: [] })).toMatchObject({ unchanged: true, page: { draftVersion: 1 } })
+    expect(hub.pathCalls('PUT', '/draft')).toHaveLength(1)
+  })
+
+  it('keeps the page title on updates unless one is given', async () => {
+    const fake = setup()
+    await fake.page.save(markdownPath, { approvedFiles: [], title: 'Custom' })
+    // A changed first heading does not change the title of an existing page.
+    await writeFile(markdownPath, '# Renamed\n\nMore')
+    const updated = await fake.page.save(markdownPath, { approvedFiles: [] })
+    expect(updated).toMatchObject({ unchanged: false, page: { draftVersion: 2, title: 'Custom' } })
+    expect(lastDraft().title).toBe('Custom')
+    // The same title given again is not a change; a different one is.
+    expect(await fake.page.save(markdownPath, { approvedFiles: [], title: ' Custom ' })).toMatchObject({ unchanged: true, page: { draftVersion: 2 } })
+    expect(await fake.page.save(markdownPath, { approvedFiles: [], title: 'Renamed' })).toMatchObject({ unchanged: false, page: { draftVersion: 3, title: 'Renamed' } })
+    // A new page takes the title from the document again.
+    expect((await fake.page.save(markdownPath, { approvedFiles: [], newPage: true })).page).toMatchObject({ draftVersion: 1, title: 'Renamed' })
+    await writeFile(markdownPath, '# Fresh\n')
+    expect((await fake.page.save(markdownPath, { approvedFiles: [], newPage: true })).page.title).toBe('Fresh')
+  })
+
+  it('keeps a title or cover changed elsewhere without a conflict', async () => {
+    const fake = setup()
+    const saved = await fake.page.save(markdownPath, { approvedFiles: [] })
+    hub.editDraftElsewhere(saved.page.id, { title: 'Portal title', coverUrl: 'https://cdn.test/portal.png' })
+    const again = await fake.page.save(markdownPath, { approvedFiles: [] })
+    expect(again).toMatchObject({ unchanged: true, coverUrl: 'https://cdn.test/portal.png', page: { draftVersion: 2, title: 'Portal title' } })
+    expect(hub.pathCalls('PUT', '/draft')).toHaveLength(1)
+    expect((await fake.page.getStatus(markdownPath)).draftChanged).toBe(false)
   })
 
   it('refuses to overwrite a draft edited elsewhere before uploading anything', async () => {
@@ -416,6 +457,21 @@ describe('save', () => {
     expect(again).toMatchObject({ unchanged: true, page: { draftVersion: 2 } })
     expect(hub.pathCalls('PUT', '/draft')).toHaveLength(2)
     expect((await fake.page.getStatus(markdownPath)).draftChanged).toBe(false)
+  })
+
+  it('accepts the draft digest of a binding written by an older version', async () => {
+    const fake = setup()
+    const saved = await fake.page.save(markdownPath, { approvedFiles: [] })
+    await writeFile(markdownPath, '# Release notes\n\nMore')
+    hub.lostResponses.add(`PUT /api/pages/${saved.page.id}/draft`)
+    await expectPageError(fake.page.save(markdownPath, { approvedFiles: [] }), PageErrorCode.RequestFailed)
+    // Before 3.3.4 the Markdown digest also covered the title and cover.
+    const bindings = path.join(baseDir, 'cloud-pages')
+    const file = path.join(bindings, (await readdir(bindings)).find(name => name.endsWith('.json')) ?? '')
+    const binding = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
+    const legacy = createHash('sha256').update(JSON.stringify(['Release notes', '# Release notes\n\nMore', null]), 'utf8').digest('hex')
+    await writeFile(file, JSON.stringify({ ...binding, acknowledgedDraft: legacy }))
+    expect(await fake.page.save(markdownPath, { approvedFiles: [] })).toMatchObject({ unchanged: true, page: { draftVersion: 2 } })
   })
 
   it('creates pages idempotently and keeps the old binding when a new page hits the limit', async () => {

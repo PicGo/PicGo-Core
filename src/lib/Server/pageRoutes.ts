@@ -135,7 +135,7 @@ const optionalVersion = (body: Record<string, unknown>, name: string, t: Transla
   return value
 }
 
-/** `null` removes the cover; a string is a URL or a local path (relative paths resolve against the page file). */
+/** `null` removes the cover; a string is a URL or a local path (relative paths resolve against the page file). Omitted keeps it. */
 const optionalCover = (body: Record<string, unknown>, t: Translate): string | null | undefined => {
   const value = body.cover
   if (value === undefined || value === null) return value

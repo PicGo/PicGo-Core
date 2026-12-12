@@ -142,6 +142,58 @@ describe('HTML pages', () => {
     expect((await fake.page.save(htmlPath, { approvedFiles: approved, title: 'New' })).page.draftVersion).toBe(2)
   })
 
+  it('does not count an omitted title as a change after a save that gave the <title>', async () => {
+    // The desktop app sends the title prefilled with <title>; the CLI and `/page/save` send none.
+    const approved = await approveAll()
+    const saved = await fake.page.save(htmlPath, { approvedFiles: approved, title: 'Demo page' })
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved })).toMatchObject({ unchanged: true, page: { draftVersion: 1 } })
+    // Another client with its own binding to the same page.
+    const other = createFakeContext({ baseDir: path.join(directory, '.other'), hub })
+    await other.page.bind(htmlPath, saved.page.id)
+    expect(await other.page.save(htmlPath, { approvedFiles: approved })).toMatchObject({ unchanged: true, page: { draftVersion: 1 } })
+    expect(hub.pathCalls('PUT', '/draft')).toHaveLength(1)
+  })
+
+  it('keeps the page title and cover on updates unless they are given', async () => {
+    const approved = await approveAll()
+    await fake.page.save(htmlPath, { approvedFiles: approved, title: 'Custom', cover: 'https://cdn.test/c.png' })
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved })).toMatchObject({ unchanged: true, page: { draftVersion: 1 } })
+    // A changed <title> does not change the title of an existing page.
+    await writeFile(htmlPath, HTML.replace('<title>Demo page</title>', '<title>Renamed</title>'))
+    const updated = await fake.page.save(htmlPath, { approvedFiles: approved })
+    expect(updated).toMatchObject({ unchanged: false, coverUrl: 'https://cdn.test/c.png', page: { draftVersion: 2, title: 'Custom' } })
+    expect(lastPut()).toMatchObject({ title: 'Custom', coverUrl: 'https://cdn.test/c.png' })
+    // The same title given again is not a change; a different one is.
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved, title: 'Custom' })).toMatchObject({ unchanged: true, page: { draftVersion: 2 } })
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved, title: 'Renamed' })).toMatchObject({ unchanged: false, page: { draftVersion: 3 } })
+    // Hub reads a null cover from og:image again.
+    const reset = await fake.page.save(htmlPath, { approvedFiles: approved, cover: null })
+    expect(lastPut()).toMatchObject({ title: 'Renamed', coverUrl: null })
+    expect(reset.coverUrl).toMatch(/^https:\/\/.*og\.png$/)
+  })
+
+  it('lets a new page take its title and cover from the document', async () => {
+    const approved = await approveAll()
+    await fake.page.save(htmlPath, { approvedFiles: approved, title: 'Custom', cover: 'https://cdn.test/c.png' })
+    const created = await fake.page.save(htmlPath, { approvedFiles: approved, newPage: true })
+    expect(lastPut()).toMatchObject({ draftVersion: 0, title: null, coverUrl: null })
+    expect(created).toMatchObject({ unchanged: false, page: { draftVersion: 1, title: 'Demo page' } })
+    expect(created.coverUrl).toMatch(/^https:\/\/.*og\.png$/)
+    // Afterwards the title and cover Hub read are kept, so the next save is not a change.
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved })).toMatchObject({ unchanged: true, page: { draftVersion: 1 } })
+  })
+
+  it('keeps a title changed elsewhere and still refuses HTML edited elsewhere', async () => {
+    const approved = await approveAll()
+    const saved = await fake.page.save(htmlPath, { approvedFiles: approved })
+    hub.editDraftElsewhere(saved.page.id, { title: 'Portal title' })
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved })).toMatchObject({ unchanged: true, page: { draftVersion: 2, title: 'Portal title' } })
+    hub.editDraftElsewhere(saved.page.id, { html: '<p>edited</p>' })
+    const error = await expectPageError(fake.page.save(htmlPath, { approvedFiles: approved }), PageErrorCode.DraftConflict)
+    expect(error.details).toEqual({ draftVersion: 3, savedDraftVersion: 2 })
+    expect(hub.pathCalls('PUT', '/draft')).toHaveLength(1)
+  })
+
   it('uploads HTML, CSS and script media through guiApi', async () => {
     const guiApi = { upload: async (inputs: string[]) => [{ origin: inputs[0], imgUrl: `https://gui.test/${path.basename(inputs[0])}` }] }
     const result = await fake.page.save(htmlPath, { approvedFiles: await approveAll(), guiApi })

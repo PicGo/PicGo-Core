@@ -105,7 +105,10 @@ class FakeHub {
       if ((page.sourceType === 'html') !== ('html' in data)) throw hubError(400, 'INVALID_REQUEST', 'Invalid page request')
       if (page.sourceType === 'html') {
         page.html = String(data.html)
-        page.draft = { title: (data.title as string | null) ?? '', markdown: '', coverUrl: (data.coverUrl as string | null) }
+        // Like Hub, a null title or cover is read from the document.
+        const title = (data.title as string | null) ?? /<title>([^<]*)<\/title>/i.exec(page.html)?.[1].trim() ?? ''
+        const ogImage = /<meta property="og:image" content="(https:[^"]+)">/i.exec(page.html)?.[1] ?? null
+        page.draft = { title, markdown: '', coverUrl: (data.coverUrl as string | null) ?? ogImage }
         page.draftVersion++
         return { success: true, data: this.detail(id) }
       }
@@ -135,9 +138,16 @@ class FakeHub {
 
   /** Simulates an edit in the Portal. */
   editElsewhere (id: string, markdown: string): void {
+    this.editDraftElsewhere(id, { markdown })
+  }
+
+  /** Simulates a Portal edit of any draft field, such as the title, the cover or the HTML. */
+  editDraftElsewhere (id: string, changes: Partial<IFakePage['draft']> & { html?: string }): void {
     const page = this.pages.get(id)
     if (!page) throw new Error('missing page')
-    page.draft = { ...page.draft, markdown }
+    const { html, ...draft } = changes
+    if (html !== undefined) page.html = html
+    page.draft = { ...page.draft, ...draft }
     page.draftVersion++
   }
 
@@ -171,9 +181,9 @@ class FakeHub {
     if (!page) throw new Error('missing page')
     const draft = page.sourceType === 'html'
       ? {
-          title: page.draft.title || null,
+          title: page.draft.title,
           coverUrl: page.draft.coverUrl,
-          contentHash: createHash('sha256').update(page.html, 'utf8').digest('hex'),
+          contentHash: page.draftVersion === 0 ? null : createHash('sha256').update(page.html, 'utf8').digest('hex'),
           size: Buffer.byteLength(page.html)
         }
       : { ...page.draft }
