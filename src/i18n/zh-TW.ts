@@ -90,6 +90,7 @@ export const ZH_TW: ILocales = {
   CLOUD_PAGE_CLI_CONFIRM_RETRY: '重試「${title}」未完成的 ${action} 操作嗎？',
   CLOUD_PAGE_CLI_CONFIRM_WITHDRAW: '將「${title}」從 ${url} 下線嗎？訪客將無法再開啟它。',
   CLOUD_PAGE_CLI_NO_PREVIEW: 'PicGo Cloud 沒有回傳預覽網址。',
+  CLOUD_PAGE_CLI_FILE_OR_PAGE: '請傳入檔案或 --page <id> 二者之一，不能同時傳入。',
   CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED: '引用掃描器「${scanner}」發生錯誤，已略過：${message}',
   CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE: '引用掃描器「${scanner}」回傳了無效的引用，已忽略：${message}',
   CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED: '引用掃描器「${scanner}」無法改寫一處引用，該處保留原文：${message}',

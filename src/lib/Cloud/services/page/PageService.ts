@@ -29,6 +29,7 @@ import type {
   IPageLocalFile,
   IPagePendingOperation,
   IPagePublicationResult,
+  IPagePublishByIdOptions,
   IPagePublishOptions,
   IPageReference,
   IPageSaveOptions,
@@ -286,6 +287,8 @@ class PageService implements ICloudPageManager {
   private readonly ctx: IPicGo
   private readonly client: AuthRequestClient
   private readonly operationRetryDelays: readonly number[]
+  /** By-ID operations that failed without a definite answer, by page ID and action (this process only). */
+  private readonly pageOperations = new Map<string, IPageOperation>()
   /** Markdown reference scanners; the built-in `markdown` scanner is always registered. */
   readonly referenceScanners: PageReferenceScanners = new PageReferenceScanners()
 
@@ -495,24 +498,16 @@ class PageService implements ICloudPageManager {
         }
         return await this.runOperation(sourcePath, binding, binding.pending, current, write)
       }
-      if (current.draftVersion !== binding.draftVersion
-        || (options.expectedDraftVersion !== undefined && options.expectedDraftVersion !== current.draftVersion)) {
+      if (current.draftVersion !== binding.draftVersion) {
         throw this.error(PageErrorCode.DraftConflict, {}, {
           details: { draftVersion: current.draftVersion, savedDraftVersion: binding.draftVersion }
         })
       }
-      if (options.expectedPublicationVersion !== undefined && options.expectedPublicationVersion !== current.publicationVersion) {
-        throw this.error(PageErrorCode.PublicationConflict, {}, { details: { publicationVersion: current.publicationVersion } })
-      }
+      this.checkPublishVersions(current, options)
       if (options.ignoreLocalChanges !== true && await this.hasLocalChanges(sourcePath, binding) === true) {
         throw this.error(PageErrorCode.LocalChanged, { path: sourcePath })
       }
-      return await this.runOperation(sourcePath, binding, {
-        action: PageOperationAction.Publish,
-        key: randomUUID(),
-        draftVersion: current.draftVersion,
-        publicationVersion: current.publicationVersion
-      }, current, write)
+      return await this.runOperation(sourcePath, binding, this.createOperation(PageOperationAction.Publish, current), current, write)
     })
   }
 
@@ -528,15 +523,19 @@ class PageService implements ICloudPageManager {
         }
         return await this.runOperation(sourcePath, binding, binding.pending, current, write)
       }
-      if (options.expectedPublicationVersion !== undefined && options.expectedPublicationVersion !== current.publicationVersion) {
-        throw this.error(PageErrorCode.PublicationConflict, {}, { details: { publicationVersion: current.publicationVersion } })
-      }
+      this.checkPublicationVersion(current, options.expectedPublicationVersion)
       if (!current.online) return { markdownPath: sourcePath, page: current, cacheWindowSeconds: null }
-      return await this.runOperation(sourcePath, binding, {
-        action: PageOperationAction.Withdraw,
-        key: randomUUID(),
-        publicationVersion: current.publicationVersion
-      }, current, write)
+      return await this.runOperation(sourcePath, binding, this.createOperation(PageOperationAction.Withdraw, current), current, write)
+    })
+  }
+
+  async publishPage (pageId: string, options: IPagePublishByIdOptions = {}): Promise<IPagePublicationResult> {
+    return await this.runPageOperation(pageId, PageOperationAction.Publish, (current) => this.checkPublishVersions(current, options))
+  }
+
+  async withdrawPage (pageId: string, options: IPageWithdrawOptions = {}): Promise<IPagePublicationResult> {
+    return await this.runPageOperation(pageId, PageOperationAction.Withdraw, (current) => {
+      this.checkPublicationVersion(current, options.expectedPublicationVersion)
     })
   }
 
@@ -981,6 +980,63 @@ class PageService implements ICloudPageManager {
     return created
   }
 
+  private checkPublishVersions (current: IPageInfo, options: IPagePublishByIdOptions): void {
+    if (options.expectedDraftVersion !== undefined && options.expectedDraftVersion !== current.draftVersion) {
+      throw this.error(PageErrorCode.DraftConflict, {}, { details: { draftVersion: current.draftVersion, expectedDraftVersion: options.expectedDraftVersion } })
+    }
+    this.checkPublicationVersion(current, options.expectedPublicationVersion)
+  }
+
+  private checkPublicationVersion (current: IPageInfo, expected: number | undefined): void {
+    if (expected !== undefined && expected !== current.publicationVersion) {
+      throw this.error(PageErrorCode.PublicationConflict, {}, { details: { publicationVersion: current.publicationVersion } })
+    }
+  }
+
+  /** A new publish/withdraw of the current page state, with a fresh idempotency key. */
+  private createOperation (action: PageOperationAction, current: IPageInfo): IPageOperation {
+    return action === PageOperationAction.Publish
+      ? { action, key: randomUUID(), draftVersion: current.draftVersion, publicationVersion: current.publicationVersion }
+      : { action, key: randomUUID(), publicationVersion: current.publicationVersion }
+  }
+
+  /** A definite rejection ends an operation; network errors, 401, 429 and 5xx leave it for a retry with the same key. */
+  private isDefiniteFailure (error: unknown): boolean {
+    const status = error instanceof PageError ? error.status : undefined
+    return status === 400 || status === 403 || status === 404 || status === 409 || status === 413
+  }
+
+  /**
+   * Publishes or withdraws a page by ID. There is no local file, so an operation that failed without a definite
+   * answer is remembered in memory only: the next call for the same page and action in this process reuses its key.
+   */
+  private async runPageOperation (
+    pageId: string,
+    action: PageOperationAction,
+    check: (current: IPageInfo) => void
+  ): Promise<IPagePublicationResult> {
+    if (!isPageId(pageId)) throw this.error(PageErrorCode.InvalidPageId, { id: pageId })
+    await this.requireAccess()
+    const id = pageId.toLowerCase()
+    const current = parseDetail(await this.api('GET', `/${id}`)).page
+    const pendingKey = `${id}\n${action}`
+    let operation = this.pageOperations.get(pendingKey)
+    if (!operation) {
+      check(current)
+      if (action === PageOperationAction.Withdraw && !current.online) return { markdownPath: null, page: current, cacheWindowSeconds: null }
+      operation = this.createOperation(action, current)
+      this.pageOperations.set(pendingKey, operation)
+    }
+    try {
+      const result = await this.sendOperation(id, operation, current)
+      this.pageOperations.delete(pendingKey)
+      return { markdownPath: null, ...result }
+    } catch (error) {
+      if (this.isDefiniteFailure(error)) this.pageOperations.delete(pendingKey)
+      throw error
+    }
+  }
+
   private async runOperation (
     sourcePath: string,
     binding: IPageBinding,
@@ -990,35 +1046,43 @@ class PageService implements ICloudPageManager {
   ): Promise<IPagePublicationResult> {
     binding.pending = operation
     await write(binding)
-    const body = operation.action === PageOperationAction.Publish
-      ? { key: operation.key, publicationVersion: operation.publicationVersion, draftVersion: operation.draftVersion }
-      : { key: operation.key, publicationVersion: operation.publicationVersion }
     try {
-      const result = parsePublication(await this.postOperation(`/${binding.pageId}/${operation.action}`, body))
+      const result = await this.sendOperation(binding.pageId, operation, current)
       delete binding.pending
       await write(binding)
-      const lastPublishedDraftVersion = operation.action === PageOperationAction.Publish
-        ? operation.draftVersion ?? current.draftVersion
-        : current.lastPublishedDraftVersion
-      const page: IPageInfo = {
-        ...current,
-        online: result.online,
-        publicationVersion: result.publicationVersion,
-        publicUrl: result.publicUrl ?? current.publicUrl,
-        lastPublishedDraftVersion,
-        hasUnpublishedChanges: lastPublishedDraftVersion !== current.draftVersion,
-        status: getPageStatus({ online: result.online, takenDown: current.takenDown, lastPublishedDraftVersion })
-      }
-      return { markdownPath: sourcePath, page, cacheWindowSeconds: result.cacheWindowSeconds }
+      return { markdownPath: sourcePath, ...result }
     } catch (error) {
-      // A definite rejection ends the operation. Network errors, 401, 429 and 5xx keep it for a retry with the same key.
-      const status = error instanceof PageError ? error.status : undefined
-      if (status === 400 || status === 403 || status === 404 || status === 409 || status === 413) {
+      if (this.isDefiniteFailure(error)) {
         delete binding.pending
         await write(binding)
       }
       throw error
     }
+  }
+
+  /** Sends the operation (retrying with the same key when the answer is unknown) and merges the result into `current`. */
+  private async sendOperation (
+    pageId: string,
+    operation: IPageOperation,
+    current: IPageInfo
+  ): Promise<Pick<IPagePublicationResult, 'page' | 'cacheWindowSeconds'>> {
+    const body = operation.action === PageOperationAction.Publish
+      ? { key: operation.key, publicationVersion: operation.publicationVersion, draftVersion: operation.draftVersion }
+      : { key: operation.key, publicationVersion: operation.publicationVersion }
+    const result = parsePublication(await this.postOperation(`/${pageId}/${operation.action}`, body))
+    const lastPublishedDraftVersion = operation.action === PageOperationAction.Publish
+      ? operation.draftVersion ?? current.draftVersion
+      : current.lastPublishedDraftVersion
+    const page: IPageInfo = {
+      ...current,
+      online: result.online,
+      publicationVersion: result.publicationVersion,
+      publicUrl: result.publicUrl ?? current.publicUrl,
+      lastPublishedDraftVersion,
+      hasUnpublishedChanges: lastPublishedDraftVersion !== current.draftVersion,
+      status: getPageStatus({ online: result.online, takenDown: current.takenDown, lastPublishedDraftVersion })
+    }
+    return { page, cacheWindowSeconds: result.cacheWindowSeconds }
   }
 
   /**

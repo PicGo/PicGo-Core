@@ -281,6 +281,10 @@ picgo cloud page withdraw ./post.md
 # Page state, preview/editor/public URLs and pending operations
 picgo cloud page status ./post.md
 picgo cloud page list
+
+# Publish or withdraw a listed page by ID, without a local file
+picgo cloud page publish --page <id>
+picgo cloud page withdraw --page <id>
 ```
 
 Found references: `![alt](path "title")` (also `<path with spaces>`), reference images `![alt][ref]` with `[ref]: path`, links to audio or video files, standalone or inside a sentence (`[clip](./clip.mp4)`; Pages shows a standalone link as a player and an inline one as a normal link), and the `src` of HTML `<img>`, `<video>`, `<audio>` and `<source>` tags. Code blocks, inline code, HTML comments and front matter are skipped. Paths are resolved relative to the Markdown file; absolute paths, Windows paths and `file://` URLs also work, and `%20`-style encoding is decoded. Only image, video and audio files are uploaded. Missing files and files you did not approve keep their local path, and so do files whose upload failed: the page is still saved and the failures are listed (exit code 1).
@@ -488,6 +492,17 @@ try {
 ```
 
 `approvedFiles` may also be a callback that receives the scan made by `save` and returns the approved paths, or `false` to cancel. Other methods: `getAccess`, `getStatus`, `forgetPending`, `bind`, `withdraw`, `list` and `get`.
+
+To act on a page listed from the cloud without a local file, use its ID:
+
+```js
+const { items } = await picgo.cloud.page.list()
+const page = items[0]
+await picgo.cloud.page.publishPage(page.id, { expectedDraftVersion: page.draftVersion, expectedPublicationVersion: page.publicationVersion })
+await picgo.cloud.page.withdrawPage(page.id)
+```
+
+They return the same result as `publish`/`withdraw` with `markdownPath: null`, and fail with `PAGE_DRAFT_CONFLICT` / `PAGE_PUBLICATION_CONFLICT` when the given versions are stale. Each call uses a new idempotency key. A request that gets no definite answer (network error, 429, 5xx) is retried with the same key. If it still fails, the operation is remembered in memory only, and the next call for the same page and action in the same process resends its key.
 
 ##### Support another Markdown syntax
 

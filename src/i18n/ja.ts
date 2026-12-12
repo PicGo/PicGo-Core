@@ -90,6 +90,7 @@ export const JA: ILocales = {
   CLOUD_PAGE_CLI_CONFIRM_RETRY: '「${title}」の未完了の ${action} を再試行しますか？',
   CLOUD_PAGE_CLI_CONFIRM_WITHDRAW: '「${title}」を ${url} から非公開にしますか？訪問者は開けなくなります。',
   CLOUD_PAGE_CLI_NO_PREVIEW: 'PicGo Cloud がプレビュー URL を返しませんでした。',
+  CLOUD_PAGE_CLI_FILE_OR_PAGE: 'ファイルか --page <id> のどちらか一方を指定してください（両方は指定できません）。',
   CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED: '参照スキャナー「${scanner}」でエラーが発生したためスキップしました：${message}',
   CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE: '参照スキャナー「${scanner}」が無効な参照を返したため無視しました：${message}',
   CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED: '参照スキャナー「${scanner}」が参照を書き換えられなかったため、元のテキストのままです：${message}',

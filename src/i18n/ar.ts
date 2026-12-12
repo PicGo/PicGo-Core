@@ -90,6 +90,7 @@ export const AR: ILocales = {
   CLOUD_PAGE_CLI_CONFIRM_RETRY: 'هل تريد إعادة محاولة عملية ${action} المعلّقة لـ "${title}"؟',
   CLOUD_PAGE_CLI_CONFIRM_WITHDRAW: 'هل تريد سحب "${title}" من ${url}؟ لن يتمكن الزوار من فتحها بعد ذلك.',
   CLOUD_PAGE_CLI_NO_PREVIEW: 'لم يُرجع PicGo Cloud رابط معاينة.',
+  CLOUD_PAGE_CLI_FILE_OR_PAGE: 'مرّر ملفًا أو --page <id>، وليس كليهما.',
   CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED: 'فشل ماسح المراجع "${scanner}" وتم تخطيه: ${message}',
   CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE: 'أعاد ماسح المراجع "${scanner}" مرجعًا غير صالح فتم تجاهله: ${message}',
   CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED: 'تعذّر على ماسح المراجع "${scanner}" إعادة كتابة مرجع، لذا يحتفظ بنصه الأصلي: ${message}',

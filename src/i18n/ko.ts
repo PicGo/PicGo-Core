@@ -90,6 +90,7 @@ export const KO: ILocales = {
   CLOUD_PAGE_CLI_CONFIRM_RETRY: '"${title}"의 완료되지 않은 ${action} 작업을 다시 시도할까요?',
   CLOUD_PAGE_CLI_CONFIRM_WITHDRAW: '"${title}"을(를) ${url}에서 게시 취소할까요? 방문자가 더 이상 열 수 없습니다.',
   CLOUD_PAGE_CLI_NO_PREVIEW: 'PicGo Cloud가 미리보기 URL을 반환하지 않았습니다.',
+  CLOUD_PAGE_CLI_FILE_OR_PAGE: '파일이나 --page <id> 중 하나만 지정하세요.',
   CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED: '참조 스캐너 "${scanner}"에서 오류가 발생해 건너뛰었습니다: ${message}',
   CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE: '참조 스캐너 "${scanner}"가 잘못된 참조를 반환해 무시했습니다: ${message}',
   CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED: '참조 스캐너 "${scanner}"가 참조를 바꾸지 못해 원래 텍스트를 유지합니다: ${message}',

@@ -225,6 +225,22 @@ describe('picgo cloud page', () => {
     expect(lastJson()).toMatchObject({ pending: null, page: { publicationVersion: 1 } })
   })
 
+  it('publishes and withdraws by --page without a file', async () => {
+    await run('save', markdownPath, '--yes')
+    const pageId = lastJson().page.id
+    await run('publish', '--page', pageId)
+    expect(lastError().code).toBe(PageErrorCode.ConfirmationRequired)
+    await run('publish', '--page', pageId, '--yes')
+    expect(lastJson()).toMatchObject({ markdownPath: null, page: { id: pageId, online: true, publicationVersion: 1 } })
+    await run('withdraw', '--page', pageId, '--yes')
+    expect(lastJson().page).toMatchObject({ online: false, publicationVersion: 2 })
+
+    await run('publish')
+    expect(lastError().code).toBe('INVALID_ARGUMENTS')
+    await run('withdraw', markdownPath, '--page', pageId, '--yes')
+    expect(lastError()).toEqual({ code: 'INVALID_ARGUMENTS', message: 'CLOUD_PAGE_CLI_FILE_OR_PAGE' })
+  })
+
   it('explains that the account cannot author pages', async () => {
     hub.pageAuthoringEnabled = false
     await run('save', markdownPath, '--yes')
