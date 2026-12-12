@@ -318,7 +318,7 @@ export interface IPageSaveOptions extends Omit<IPageScanOptions, 'cover'> {
   approvedFiles: string[] | PageFileApprover
   /**
    * Cover: URL or local path as in `IPageScanOptions.cover`. Omit to keep the page's current cover; a new HTML page
-   * takes `og:image`. `null` removes the cover (HTML: Hub reads `og:image` again).
+   * takes `og:image`. `null` removes the cover, even when an HTML page declares `og:image`.
    */
   cover?: string | null
   /**

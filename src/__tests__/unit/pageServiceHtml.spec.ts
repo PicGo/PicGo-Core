@@ -166,10 +166,26 @@ describe('HTML pages', () => {
     // The same title given again is not a change; a different one is.
     expect(await fake.page.save(htmlPath, { approvedFiles: approved, title: 'Custom' })).toMatchObject({ unchanged: true, page: { draftVersion: 2 } })
     expect(await fake.page.save(htmlPath, { approvedFiles: approved, title: 'Renamed' })).toMatchObject({ unchanged: false, page: { draftVersion: 3 } })
-    // Hub reads a null cover from og:image again.
-    const reset = await fake.page.save(htmlPath, { approvedFiles: approved, cover: null })
-    expect(lastPut()).toMatchObject({ title: 'Renamed', coverUrl: null })
-    expect(reset.coverUrl).toMatch(/^https:\/\/.*og\.png$/)
+  })
+
+  it('removes the cover with an empty cover URL, on the first save and on updates', async () => {
+    const approved = await approveAll()
+    // The first save: the removal beats og:image.
+    const first = await fake.page.save(htmlPath, { approvedFiles: approved, cover: null })
+    expect(lastPut()).toMatchObject({ draftVersion: 0, title: null, coverUrl: '' })
+    expect(first).toMatchObject({ unchanged: false, coverUrl: null, page: { draftVersion: 1, title: 'Demo page' } })
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved })).toMatchObject({ unchanged: true, coverUrl: null })
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved, cover: null })).toMatchObject({ unchanged: true, page: { draftVersion: 1 } })
+
+    // An update: after a save that kept og:image and sent the title, removing the cover is still a change.
+    const created = await fake.page.save(htmlPath, { approvedFiles: approved, newPage: true, title: 'Demo page' })
+    expect(created.coverUrl).toMatch(/^https:\/\/.*og\.png$/)
+    const removed = await fake.page.save(htmlPath, { approvedFiles: approved, cover: null })
+    expect(lastPut()).toMatchObject({ draftVersion: 1, title: 'Demo page', coverUrl: '' })
+    expect(removed).toMatchObject({ unchanged: false, coverUrl: null, page: { draftVersion: 2 } })
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved, cover: null })).toMatchObject({ unchanged: true, page: { draftVersion: 2 } })
+    expect(await fake.page.save(htmlPath, { approvedFiles: approved })).toMatchObject({ unchanged: true, coverUrl: null })
+    expect(hub.pathCalls('PUT', '/draft')).toHaveLength(3)
   })
 
   it('lets a new page take its title and cover from the document', async () => {

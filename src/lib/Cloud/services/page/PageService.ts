@@ -103,6 +103,7 @@ interface IHubDraft {
   markdown: string
   /** HTML pages: lowercase hex SHA-256 of the UTF-8 HTML. */
   contentHash: string | null
+  /** HTML saves send `''` to remove the cover; Hub then reports `null`. */
   coverUrl: string | null
 }
 
@@ -196,7 +197,7 @@ const parseDetail = (raw: unknown): IHubPageDetail => {
     title: typeof draftData.title === 'string' ? draftData.title : summary.sourceType === PageSourceType.Html ? null : summary.title,
     markdown: typeof draftData.markdown === 'string' ? draftData.markdown : '',
     contentHash: toNullableString(draftData.contentHash),
-    coverUrl: toNullableString(draftData.coverUrl)
+    coverUrl: toNullableString(draftData.coverUrl) || null
   }
   return {
     page: {
@@ -243,9 +244,9 @@ const digestSentDraft = (draft: IHubDraft): string => {
   return sha256(JSON.stringify([draft.title, draft.coverUrl, draft.contentHash ?? draft.markdown]))
 }
 
-/** The server draft already equals the draft a save would send. */
+/** The server draft already equals the draft a save would send. An empty cover (removed) equals no cover. */
 const isSameDraft = (sourceType: PageSourceType, draft: IHubDraft, server: IHubDraft): boolean => {
-  if (draft.coverUrl !== server.coverUrl || (draft.title ?? null) !== (server.title ?? null)) return false
+  if ((draft.coverUrl || null) !== (server.coverUrl || null) || (draft.title ?? null) !== (server.title ?? null)) return false
   return sourceType === PageSourceType.Html
     ? draft.contentHash !== null && draft.contentHash === server.contentHash
     : draft.markdown === server.markdown
@@ -395,9 +396,12 @@ class PageService implements ICloudPageManager {
       const givenCover = typeof options.cover === 'string' ? scanned.scan.coverUrl ?? coverFile?.url ?? null : null
       const givenTitle = options.title?.trim() || null
       // A title or cover that is not given keeps the page's current one, so only the content decides whether a save is
-      // a change. A page that never had a draft saved takes them from the document instead. Hub starts every page at
-      // draft version 0; a copy of a page starts there too but carries its source's title, so it keeps it.
-      const isNewPage = server.page.draftVersion === 0 && !server.draft.title
+      // a change. A new page takes them from the document instead: an HTML page whose HTML was never saved (as Hub
+      // decides it), or a Markdown page at draft version 0 without a title (a copy of a page starts at version 0 too,
+      // but carries its source's title, so it keeps it).
+      const isNewPage = sourceType === PageSourceType.Html
+        ? server.draft.contentHash === null
+        : server.page.draftVersion === 0 && !server.draft.title
       let draft: IHubDraft
       let body: Record<string, unknown>
       if (sourceType === PageSourceType.Html) {
@@ -405,8 +409,9 @@ class PageService implements ICloudPageManager {
         if (size > MAX_HTML_BYTES) {
           throw this.error(PageErrorCode.HtmlTooLarge, { limit: String(MAX_HTML_BYTES) }, { details: { size, limitBytes: MAX_HTML_BYTES } })
         }
-        // Hub reads a null title or cover from <title> and og:image, so `cover: null` falls back to og:image.
-        const coverUrl = options.cover === null ? null : givenCover ?? (isNewPage ? null : server.draft.coverUrl)
+        // On a new page Hub reads a null title or cover from <title> and og:image. An empty cover removes it, even
+        // when the document has og:image; it is also what the `sentDraft` digest records, unlike "from the document".
+        const coverUrl = options.cover === null ? '' : givenCover ?? (isNewPage ? null : server.draft.coverUrl)
         draft = { title: givenTitle ?? (isNewPage ? null : server.draft.title), markdown: '', contentHash: sha256(content), coverUrl }
         body = { draftVersion: server.page.draftVersion, title: draft.title, html: content, coverUrl: draft.coverUrl }
       } else {

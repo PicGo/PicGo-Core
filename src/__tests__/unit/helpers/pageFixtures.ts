@@ -104,11 +104,17 @@ class FakeHub {
       if (data.draftVersion !== page.draftVersion) throw hubError(409, 'PAGE_DRAFT_CONFLICT', 'Draft was changed')
       if ((page.sourceType === 'html') !== ('html' in data)) throw hubError(400, 'INVALID_REQUEST', 'Invalid page request')
       if (page.sourceType === 'html') {
-        page.html = String(data.html)
-        // Like Hub, a null title or cover is read from the document.
-        const title = (data.title as string | null) ?? /<title>([^<]*)<\/title>/i.exec(page.html)?.[1].trim() ?? ''
-        const ogImage = /<meta property="og:image" content="(https:[^"]+)">/i.exec(page.html)?.[1] ?? null
-        page.draft = { title, markdown: '', coverUrl: (data.coverUrl as string | null) ?? ogImage }
+        const coverUrl = data.coverUrl as string | null
+        if (coverUrl && !coverUrl.startsWith('https:')) throw hubError(400, 'INVALID_REQUEST', 'Use an https URL for the cover')
+        // Like Hub: a null title or cover is read from the document on the first save and kept after that; an empty
+        // cover removes it.
+        const hasContent = page.draftVersion > 0
+        const html = String(data.html)
+        const title = (data.title as string | null)
+          ?? (hasContent ? page.draft.title : /<title>([^<]*)<\/title>/i.exec(html)?.[1].trim() ?? '')
+        const declaredCover = /<meta property="og:image" content="(https:[^"]+)">/i.exec(html)?.[1] ?? null
+        page.html = html
+        page.draft = { title, markdown: '', coverUrl: coverUrl === null ? (hasContent ? page.draft.coverUrl : declaredCover) : coverUrl || null }
         page.draftVersion++
         return { success: true, data: this.detail(id) }
       }

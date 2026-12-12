@@ -241,7 +241,7 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
       .description('upload local media with the current uploader and save the Markdown or HTML file as a private draft')
       .option('--title <title>', 'page title; omitted keeps the page\'s current title, a new page takes the first level-1 heading (Markdown) or <title> (HTML)')
       .option('--cover <file-or-url>', 'cover image: a URL, or a file path relative to the current directory; omitted keeps the page\'s current cover, a new HTML page takes og:image')
-      .option('--no-cover', 'remove the page cover (HTML: use og:image again)')
+      .option('--no-cover', 'remove the page cover (HTML: even when the page declares og:image)')
       .option('-y, --yes', 'upload the listed files without asking')
       .option('--force-upload', 'upload files again even if the upload cache has a URL for them')
       .option('--new-page', 'save as a new page instead of updating the bound one')
