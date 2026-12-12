@@ -159,6 +159,10 @@ export const AR: ILocales = {
   SERVER_AUTH_DISABLED_WARNING: '[خادم PicGo] تحذير: المصادقة معطّلة. يمكن لأي شخص رفع الصور.',
   SERVER_AUTH_UNAUTHORIZED_REQUEST: '[خادم PicGo] طلب غير مصرّح به من ${ip}',
   SERVER_AUTH_QUERY_SECRET_WARNING: '[خادم PicGo] تحذير: تمرير السر عبر معاملات الاستعلام في الرابط غير آمن. يُرجى استخدام ترويسة Authorization.',
+  SERVER_PAGE_ORIGIN_FORBIDDEN: 'لا تقبل مسارات الصفحات في خادم PicGo طلبات المتصفح (الطلبات التي تحمل ترويسة Origin). استدعها من أداة محلية مثل curl أو Node.js، أو استخدم الأمر picgo cloud page.',
+  SERVER_PAGE_INVALID_PATH: 'يجب أن يكون path مسارًا مطلقًا لملف موجود بامتداد .md أو .markdown أو .html أو .htm',
+  SERVER_PAGE_INVALID_PARAMETER: 'معامل غير صالح: ${parameter}',
+  SERVER_PAGE_NEW_PAGE_WITH_ID: 'لا يمكن استخدام pageId و newPage معًا',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'أعطت إعادة كتابة الرابط نتيجة فارغة، يُرجى التحقق من إعداد القاعدة',

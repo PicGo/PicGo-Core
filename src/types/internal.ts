@@ -5,6 +5,12 @@ export interface IServerUploadAdapter {
   uploadClipboard: (options?: UploadOptions) => Promise<IImgInfo[] | Error>
   uploadPaths: (paths: string[], options?: UploadOptions) => Promise<IImgInfo[] | Error>
   getTempDir?: () => string
+  /**
+   * Runs one user action; uploads finished inside it are reported together (one notification / clipboard write
+   * instead of one per `uploadPaths` call). Optional. `POST /page/save` wraps the whole save (scan, every media upload
+   * and the draft save) in it, because PageService uploads one file per `uploadPaths` call.
+   */
+  runBatch?: <T>(run: () => Promise<T>) => Promise<T>
 }
 
 export interface IInternalServerManager<E extends Env = any> extends IServerManager<E> {

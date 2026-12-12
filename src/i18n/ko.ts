@@ -159,6 +159,10 @@ export const KO: ILocales = {
   SERVER_AUTH_DISABLED_WARNING: '[PicGo Server] 경고: 인증이 비활성화되었습니다. 누구나 이미지를 업로드할 수 있습니다.',
   SERVER_AUTH_UNAUTHORIZED_REQUEST: '[PicGo Server] ${ip}에서 인증되지 않은 요청',
   SERVER_AUTH_QUERY_SECRET_WARNING: '[PicGo Server] 경고: URL 쿼리로 시크릿을 전달하는 것은 안전하지 않습니다. Authorization 헤더를 사용해 주세요.',
+  SERVER_PAGE_ORIGIN_FORBIDDEN: 'PicGo Server 페이지 API는 브라우저 요청(Origin 헤더가 있는 요청)을 받지 않습니다. curl, Node.js 같은 로컬 도구로 호출하거나 picgo cloud page 명령을 사용하세요.',
+  SERVER_PAGE_INVALID_PATH: 'path는 존재하는 .md, .markdown, .html 또는 .htm 파일의 절대 경로여야 합니다',
+  SERVER_PAGE_INVALID_PARAMETER: '잘못된 매개변수: ${parameter}',
+  SERVER_PAGE_NEW_PAGE_WITH_ID: 'pageId와 newPage는 함께 사용할 수 없습니다',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'URL 재작성 결과가 비어 있습니다. 규칙 설정을 확인해 주세요',
