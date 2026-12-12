@@ -49,6 +49,26 @@ interface IStatusCommandOptions {
 interface IPublishCommandOptions {
   yes?: boolean
   ignoreLocalChanges?: boolean
+  page?: string
+}
+
+interface IWithdrawCommandOptions {
+  yes?: boolean
+  page?: string
+}
+
+const INVALID_ARGUMENTS_CODE = 'INVALID_ARGUMENTS'
+
+/** Wrong command-line arguments, reported with a stable code like other page errors. */
+class PageCommandUsageError extends Error {
+  readonly code = INVALID_ARGUMENTS_CODE
+}
+
+/** Exactly one of a file argument and `--page <id>`. */
+const requireFileOrPage = (ctx: IPicGo, input: string | undefined, pageId: string | undefined): void => {
+  if ((input === undefined) === (pageId === undefined)) {
+    throw new PageCommandUsageError(ctx.i18n.translate<ILocalesKey>('CLOUD_PAGE_CLI_FILE_OR_PAGE'))
+  }
 }
 
 interface IConfirmAnswer {
@@ -71,7 +91,7 @@ const toErrorOutput = (error: unknown): { code: string, message: string, details
   if (isPageError(error)) {
     return { code: error.code, message: error.message, ...(error.details === undefined ? {} : { details: error.details }) }
   }
-  if (error instanceof UploadOptionError) return { code: error.code, message: error.message }
+  if (error instanceof UploadOptionError || error instanceof PageCommandUsageError) return { code: error.code, message: error.message }
   return { code: UNKNOWN_ERROR_CODE, message: error instanceof Error ? error.message : String(error) }
 }
 
@@ -283,13 +303,27 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
     })
 
   page.command('publish')
-    .argument('<file>')
-    .description('publish the saved draft of this file')
+    .argument('[file]')
+    .description('publish the saved draft of this file, or of the page given by --page')
     .option('-y, --yes', 'publish without asking')
     .option('--ignore-local-changes', 'publish the saved draft even if the Markdown changed after saving')
-    .action(async (input: string, options: IPublishCommandOptions) => {
+    .option('--page <id>', 'publish the page with this ID instead of the page bound to a file')
+    .action(async (input: string | undefined, options: IPublishCommandOptions) => {
       await runPageCommand(ctx, async () => {
-        const markdownPath = path.resolve(input)
+        requireFileOrPage(ctx, input, options.page)
+        if (options.page !== undefined) {
+          const current = await ctx.cloud.page.get(options.page)
+          await confirmOrThrow(ctx, current.publicUrl
+            ? translate(ctx, 'CLOUD_PAGE_CLI_CONFIRM_REPUBLISH', {
+              title: current.title, draftVersion: String(current.draftVersion), url: current.publicUrl
+            })
+            : translate(ctx, 'CLOUD_PAGE_CLI_CONFIRM_PUBLISH', { title: current.title, draftVersion: String(current.draftVersion) }), options.yes, false)
+          return await ctx.cloud.page.publishPage(options.page, {
+            expectedDraftVersion: current.draftVersion,
+            expectedPublicationVersion: current.publicationVersion
+          })
+        }
+        const markdownPath = path.resolve(input ?? '')
         const status = await ctx.cloud.page.getStatus(markdownPath)
         const { page: current } = status
         let message: string
@@ -317,12 +351,22 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
     })
 
   page.command('withdraw')
-    .argument('<file>')
-    .description('take the published page offline; the draft and its URL are kept')
+    .argument('[file]')
+    .description('take the published page offline (of this file, or the page given by --page); the draft and its URL are kept')
     .option('-y, --yes', 'withdraw without asking')
-    .action(async (input: string, options: { yes?: boolean }) => {
+    .option('--page <id>', 'withdraw the page with this ID instead of the page bound to a file')
+    .action(async (input: string | undefined, options: IWithdrawCommandOptions) => {
       await runPageCommand(ctx, async () => {
-        const markdownPath = path.resolve(input)
+        requireFileOrPage(ctx, input, options.page)
+        if (options.page !== undefined) {
+          const current = await ctx.cloud.page.get(options.page)
+          if (!current.online) return { markdownPath: null, page: current, cacheWindowSeconds: null }
+          await confirmOrThrow(ctx, translate(ctx, 'CLOUD_PAGE_CLI_CONFIRM_WITHDRAW', {
+            title: current.title, url: current.publicUrl ?? ''
+          }), options.yes, false)
+          return await ctx.cloud.page.withdrawPage(options.page, { expectedPublicationVersion: current.publicationVersion })
+        }
+        const markdownPath = path.resolve(input ?? '')
         const status = await ctx.cloud.page.getStatus(markdownPath)
         const { page: current } = status
         if (status.pending) {

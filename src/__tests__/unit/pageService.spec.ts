@@ -13,7 +13,7 @@ import {
   PageStatus,
   PageUploadStage
 } from '../../types'
-import type { IPageSaveResult, IPageUploadProgress } from '../../types'
+import type { IImgInfo, IPageSaveResult, IPageUploadProgress } from '../../types'
 import { IBuildInEvent } from '../../utils/enum'
 import { createFakeContext, FakeHub, hubError } from './helpers/pageFixtures'
 import type { IFakeContext } from './helpers/pageFixtures'
@@ -191,6 +191,36 @@ describe('save', () => {
       .replace('(./media/clip.mp4)', `(${urls['./media/clip.mp4']})`)
       .replace('[talk]: ./media/talk.mp3', `[talk]: ${urls['./media/talk.mp3']}`))
     expect(fake.upload).toHaveBeenCalledTimes(2)
+  })
+
+  it('uploads through guiApi when the desktop app passes it, and never through ctx.upload', async () => {
+    const fake = setup({ config: { 'picBed.uploader': 'smms' } })
+    const approved = await approveAll(fake)
+    let count = 0
+    const guiApi = {
+      upload: vi.fn(async (inputs: string[]): Promise<IImgInfo[]> => {
+        const name = path.basename(inputs[0])
+        if (name === 'logo.png') return [{ fileName: name, origin: inputs[0] }]
+        if (name === 'clip.mp4') throw new Error('GUI upload cancelled')
+        count++
+        // A GUI may return more than one item; the one whose origin is the input wins.
+        return [{ fileName: 'other', origin: '/elsewhere.png', imgUrl: 'https://wrong.test/x' }, { fileName: name, origin: inputs[0], imgUrl: `https://gui.test/${count}/${name}` }]
+      })
+    }
+    const result = await fake.page.save(markdownPath, { approvedFiles: approved, guiApi, uploader: 'github' })
+    expect(fake.upload).not.toHaveBeenCalled()
+    expect(guiApi.upload.mock.calls.map(call => call[0].map(input => path.basename(input)))).toEqual([['shot.png'], ['logo.png'], ['clip.mp4']])
+    expect(result.uploaded).toEqual([expect.objectContaining({ displayPath: './img/shot.png', url: 'https://gui.test/1/shot.png' })])
+    expect(result.failed.map(file => [file.displayPath, file.reason])).toEqual([
+      ['./img/logo.png', 'CLOUD_PAGE_UPLOAD_NO_RESULT'],
+      ['./media/clip.mp4', 'GUI upload cancelled']
+    ])
+    expect(String(lastDraft().markdown)).toContain('(https://gui.test/1/shot.png "The shot")')
+    // The cache key uses the current uploader, not the ignored option, and later saves reuse it.
+    expect((await fake.page.scan(markdownPath)).uploader.type).toBe('smms')
+    const again = await fake.page.save(markdownPath, { approvedFiles: [path.join(directory, 'img', 'shot.png')], guiApi })
+    expect(again.cached.map(file => file.url)).toEqual(['https://gui.test/1/shot.png'])
+    expect(guiApi.upload).toHaveBeenCalledTimes(3)
   })
 
   it('keeps local paths for files that were not approved', async () => {

@@ -1051,6 +1051,14 @@ export interface IPicGoPluginInterface {
   [propName: string]: any
 }
 
+/**
+ * Upload API the PicGo desktop app passes to plugins (the `guiApi` of GUI menu items and commands, as used by
+ * picgo-plugin-pic-migrater). Uploads run as normal GUI uploads: rename, album, clipboard and notifications.
+ */
+export interface IGuiUploader {
+  upload: (inputs: string[]) => Promise<IImgInfo[]>
+}
+
 export interface IGuiMenuItem {
   label: string
   handle: (ctx: IPicGo, guiApi: any) => Promise<void>

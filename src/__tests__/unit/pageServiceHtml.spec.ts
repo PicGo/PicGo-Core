@@ -142,6 +142,16 @@ describe('HTML pages', () => {
     expect((await fake.page.save(htmlPath, { approvedFiles: approved, title: 'New' })).page.draftVersion).toBe(2)
   })
 
+  it('uploads HTML, CSS and script media through guiApi', async () => {
+    const guiApi = { upload: async (inputs: string[]) => [{ origin: inputs[0], imgUrl: `https://gui.test/${path.basename(inputs[0])}` }] }
+    const result = await fake.page.save(htmlPath, { approvedFiles: await approveAll(), guiApi })
+    expect(fake.upload).not.toHaveBeenCalled()
+    expect(result.uploaded.map(file => file.url).sort()).toEqual([
+      'https://gui.test/a.png', 'https://gui.test/a@2x.png', 'https://gui.test/bg.png', 'https://gui.test/og.png'
+    ])
+    expect(String(lastPut().html)).toContain('body { background: url(https://gui.test/bg.png) }')
+  })
+
   it('sends a given title and cover', async () => {
     await fake.page.save(htmlPath, { approvedFiles: await approveAll(), title: ' Custom ', cover: 'https://cdn.test/c.png' })
     expect(lastPut()).toMatchObject({ title: 'Custom', coverUrl: 'https://cdn.test/c.png' })

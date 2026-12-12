@@ -1,3 +1,5 @@
+import type { IGuiUploader } from './index'
+
 /**
  * Public types of the PicGo Cloud Page workflow (`ctx.cloud.page`).
  *
@@ -324,6 +326,12 @@ export interface IPageSaveOptions extends Omit<IPageScanOptions, 'cover'> {
   replaceCloudDraft?: boolean
   /** Write `<name>.picgo.md` next to the Markdown. Defaults to `settings.picgoCloud.pageLocalCopy` (default true). */
   localCopy?: boolean
+  /**
+   * The PicGo desktop app's upload API. When given, each approved file is uploaded with `guiApi.upload([path])`, so it
+   * behaves like a normal GUI upload (rename, album, clipboard, notifications); otherwise `ctx.upload([path])` is
+   * used. The GUI uploads with its current uploader, so `uploader`/`configName`/`configId` are ignored with it.
+   */
+  guiApi?: IGuiUploader
 }
 
 export interface IPageFileResult {
@@ -422,8 +430,17 @@ export interface IPageWithdrawOptions {
   expectedPublicationVersion?: number
 }
 
+/** Version checks of `publishPage`. */
+export interface IPagePublishByIdOptions {
+  /** Publish only if the cloud draft still has this version. */
+  expectedDraftVersion?: number
+  /** Publish only if the publication state still has this version. */
+  expectedPublicationVersion?: number
+}
+
 export interface IPagePublicationResult {
-  markdownPath: string
+  /** The local file for `publish`/`withdraw`; `null` for `publishPage`/`withdrawPage`. */
+  markdownPath: string | null
   page: IPageInfo
   /** Seconds before caches serve the new state everywhere, when Hub reports it. */
   cacheWindowSeconds: number | null
@@ -472,6 +489,10 @@ export interface ICloudPageManager {
   bind: (markdownPath: string, pageId: string) => Promise<IPageStatusResult>
   publish: (markdownPath: string, options?: IPagePublishOptions) => Promise<IPagePublicationResult>
   withdraw: (markdownPath: string, options?: IPageWithdrawOptions) => Promise<IPagePublicationResult>
+  /** Publishes the saved cloud draft of a page by ID, without a local file. */
+  publishPage: (pageId: string, options?: IPagePublishByIdOptions) => Promise<IPagePublicationResult>
+  /** Takes a page offline by ID, without a local file. */
+  withdrawPage: (pageId: string, options?: IPageWithdrawOptions) => Promise<IPagePublicationResult>
   list: (query?: IPageListQuery) => Promise<IPageListResult>
   get: (pageId: string) => Promise<IPageInfo>
 }

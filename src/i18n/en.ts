@@ -90,6 +90,7 @@ export const EN: ILocales = {
   CLOUD_PAGE_CLI_CONFIRM_RETRY: 'Retry the pending ${action} of "${title}"?',
   CLOUD_PAGE_CLI_CONFIRM_WITHDRAW: 'Withdraw "${title}" from ${url}? Visitors will no longer be able to open it.',
   CLOUD_PAGE_CLI_NO_PREVIEW: 'PicGo Cloud did not return a preview URL.',
+  CLOUD_PAGE_CLI_FILE_OR_PAGE: 'Pass either a file or --page <id>, not both.',
   CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED: 'Reference scanner "${scanner}" failed and was skipped: ${message}',
   CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE: 'Reference scanner "${scanner}" returned an invalid reference, which was ignored: ${message}',
   CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED: 'Reference scanner "${scanner}" could not rewrite a reference, so it keeps its original text: ${message}',
