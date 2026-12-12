@@ -444,7 +444,9 @@ describe('status, publish and withdraw', () => {
   })
 
   it('retries an interrupted publish with the same key and lets the caller forget it', async () => {
+    // Fails on the first try and on both automatic retries.
     hub.failures.set(`POST /api/pages/${saved.page.id}/publish`, new Error('connection reset'))
+    hub.failureTimes.set(`POST /api/pages/${saved.page.id}/publish`, 3)
     await expectPageError(fake.page.publish(markdownPath), PageErrorCode.RequestFailed)
     const status = await fake.page.getStatus(markdownPath)
     expect(status.pending).toMatchObject({ action: 'publish', publicationVersion: 0, draftVersion: 1 })
@@ -454,19 +456,46 @@ describe('status, publish and withdraw', () => {
 
     const retried = await fake.page.publish(markdownPath)
     const keys = hub.pathCalls('POST', '/publish').map(call => call.data?.key)
-    expect(keys).toEqual([status.pending!.key, status.pending!.key])
+    expect(keys).toEqual(Array(4).fill(status.pending!.key))
     expect(retried.page.online).toBe(true)
     expect((await fake.page.getStatus(markdownPath)).pending).toBeNull()
 
     hub.failures.set(`POST /api/pages/${saved.page.id}/withdraw`, new Error('timeout'))
+    hub.failureTimes.set(`POST /api/pages/${saved.page.id}/withdraw`, 3)
     await expectPageError(fake.page.withdraw(markdownPath), PageErrorCode.RequestFailed)
     const pending = (await fake.page.getStatus(markdownPath)).pending
     expect((await fake.page.forgetPending(markdownPath, pending!.key)).pending).toBeNull()
   })
 
+  it('retries a publish whose response was lost, with the same key, and returns its result', async () => {
+    hub.lostResponses.add(`POST /api/pages/${saved.page.id}/publish`)
+    const result = await fake.page.publish(markdownPath)
+    const calls = hub.pathCalls('POST', '/publish')
+    expect(calls).toHaveLength(2)
+    expect(calls[1].data?.key).toBe(calls[0].data?.key)
+    expect(result.page).toMatchObject({ online: true, publicationVersion: 1 })
+    expect(hub.pages.get(saved.page.id)!.publicationVersion).toBe(1)
+    expect((await fake.page.getStatus(markdownPath)).pending).toBeNull()
+  })
+
+  it('retries 5xx and 429 but not definite rejections', async () => {
+    hub.failures.set(`POST /api/pages/${saved.page.id}/publish`, hubError(503, 'INTERNAL_ERROR'))
+    expect((await fake.page.publish(markdownPath)).page.online).toBe(true)
+    expect(hub.pathCalls('POST', '/publish')).toHaveLength(2)
+
+    hub.failures.set(`POST /api/pages/${saved.page.id}/withdraw`, hubError(429, 'RATE_LIMITED'))
+    expect((await fake.page.withdraw(markdownPath)).page.online).toBe(false)
+    expect(hub.pathCalls('POST', '/withdraw')).toHaveLength(2)
+
+    hub.failures.set(`POST /api/pages/${saved.page.id}/publish`, hubError(401, 'UNAUTHORIZED'))
+    await expectPageError(fake.page.publish(markdownPath), PageErrorCode.LoginRequired)
+    expect(hub.pathCalls('POST', '/publish')).toHaveLength(3)
+  })
+
   it('drops the pending operation when Hub rejects it', async () => {
     hub.failures.set(`POST /api/pages/${saved.page.id}/publish`, hubError(409, 'PAGE_PUBLICATION_CONFLICT'))
     await expectPageError(fake.page.publish(markdownPath), PageErrorCode.PublicationConflict)
+    expect(hub.pathCalls('POST', '/publish')).toHaveLength(1)
     expect((await fake.page.getStatus(markdownPath)).pending).toBeNull()
   })
 

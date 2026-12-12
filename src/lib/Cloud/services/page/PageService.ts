@@ -75,6 +75,14 @@ const MAX_SOURCE_BYTES = 16 * 1024 * 1024
 const DEFAULT_LIST_LIMIT = 20
 
 
+/** Waits before retrying an interrupted publish or withdraw with the same key. */
+const DEFAULT_OPERATION_RETRY_DELAYS: readonly number[] = [500, 2000]
+
+interface IPageServiceOptions {
+  /** Delays (ms) of the automatic retries of a publish/withdraw that failed without a definite answer. */
+  operationRetryDelays?: readonly number[]
+}
+
 /** Hub `{ success: true, data }` envelope. */
 interface IHubResponse<T> {
   success: boolean
@@ -277,12 +285,14 @@ const toPosixPath = (value: string): string => value.replace(/\\/g, '/')
 class PageService implements ICloudPageManager {
   private readonly ctx: IPicGo
   private readonly client: AuthRequestClient
+  private readonly operationRetryDelays: readonly number[]
   /** Markdown reference scanners; the built-in `markdown` scanner is always registered. */
   readonly referenceScanners: PageReferenceScanners = new PageReferenceScanners()
 
-  constructor (ctx: IPicGo, client: AuthRequestClient = new AuthRequestClient(ctx)) {
+  constructor (ctx: IPicGo, client: AuthRequestClient = new AuthRequestClient(ctx), options: IPageServiceOptions = {}) {
     this.ctx = ctx
     this.client = client
+    this.operationRetryDelays = options.operationRetryDelays ?? DEFAULT_OPERATION_RETRY_DELAYS
   }
 
   async getAccess (): Promise<IPageAccess> {
@@ -984,7 +994,7 @@ class PageService implements ICloudPageManager {
       ? { key: operation.key, publicationVersion: operation.publicationVersion, draftVersion: operation.draftVersion }
       : { key: operation.key, publicationVersion: operation.publicationVersion }
     try {
-      const result = parsePublication(await this.api('POST', `/${binding.pageId}/${operation.action}`, body))
+      const result = parsePublication(await this.postOperation(`/${binding.pageId}/${operation.action}`, body))
       delete binding.pending
       await write(binding)
       const lastPublishedDraftVersion = operation.action === PageOperationAction.Publish
@@ -1008,6 +1018,24 @@ class PageService implements ICloudPageManager {
         await write(binding)
       }
       throw error
+    }
+  }
+
+  /**
+   * Sends a publish/withdraw. Hub deduplicates by the operation key, so a request that failed without a definite
+   * answer (network error, 429, 5xx) is retried with the same body; the operation may already have been applied.
+   */
+  private async postOperation (pathname: string, body: Record<string, unknown>): Promise<unknown> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.api('POST', pathname, body)
+      } catch (error) {
+        const status = error instanceof PageError ? error.status : undefined
+        // Network errors carry no HTTP status (0).
+        const retryable = status === undefined || status === 0 || status === 429 || status >= 500
+        if (!retryable || attempt >= this.operationRetryDelays.length) throw error
+        await new Promise<void>(resolve => setTimeout(resolve, this.operationRetryDelays[attempt]))
+      }
     }
   }
 

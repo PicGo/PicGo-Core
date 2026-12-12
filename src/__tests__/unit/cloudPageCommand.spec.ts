@@ -210,6 +210,21 @@ describe('picgo cloud page', () => {
     expect(hub.pathCalls('PUT', '/draft')[0].data).toMatchObject({ title: null, coverUrl: null, html: copy })
   })
 
+  it('prints the JSON result of a first HTML publish, even when the first response is lost', async () => {
+    const htmlPath = path.join(directory, 'index.html')
+    await writeFile(htmlPath, '<title>Hello</title><img src="a.png">')
+    await run('save', htmlPath, '--yes')
+    const pageId = lastJson().page.id
+    stdout = []
+    hub.lostResponses.add(`POST /api/pages/${pageId}/publish`)
+    await run('publish', htmlPath, '--yes')
+    expect(process.exitCode).toBe(previousExitCode)
+    expect(stdout).toHaveLength(1)
+    expect(lastJson().page).toMatchObject({ sourceType: 'html', online: true, publicationVersion: 1 })
+    await run('status', htmlPath)
+    expect(lastJson()).toMatchObject({ pending: null, page: { publicationVersion: 1 } })
+  })
+
   it('explains that the account cannot author pages', async () => {
     hub.pageAuthoringEnabled = false
     await run('save', markdownPath, '--yes')

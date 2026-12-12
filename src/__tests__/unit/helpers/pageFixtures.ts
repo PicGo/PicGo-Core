@@ -38,6 +38,8 @@ class FakeHub {
   pageLimit = 100
   /** Throw this once for the next request whose `method path` matches. */
   failures = new Map<string, unknown>()
+  /** How many times a failure in `failures` is thrown (default once). */
+  failureTimes = new Map<string, number>()
   /** Apply the next matching request, then fail it as if the response was lost. */
   lostResponses = new Set<string>()
   operations = new Map<string, unknown>()
@@ -59,7 +61,13 @@ class FakeHub {
     const failureKey = `${input.method} ${pathname}`
     if (this.failures.has(failureKey)) {
       const failure = this.failures.get(failureKey)
-      this.failures.delete(failureKey)
+      const times = (this.failureTimes.get(failureKey) ?? 1) - 1
+      if (times > 0) {
+        this.failureTimes.set(failureKey, times)
+      } else {
+        this.failures.delete(failureKey)
+        this.failureTimes.delete(failureKey)
+      }
       throw failure
     }
     if (pathname === '/api/profile/me') {
@@ -230,7 +238,7 @@ const createFakeContext = (options: IFakeContextOptions): IFakeContext => {
     return [{ fileName: path.basename(file), imgUrl: `https://img.example.test/${uploader}/${uploads}/${encodeURIComponent(path.basename(file))}` }]
   })
   ctx.upload = upload
-  const page = new PageService(ctx)
+  const page = new PageService(ctx, undefined, { operationRetryDelays: [0, 0] })
   ctx.cloud = { page } as unknown as IPicGo['cloud']
   return { ctx, upload, config, page }
 }

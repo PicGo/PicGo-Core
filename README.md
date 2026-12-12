@@ -292,7 +292,8 @@ Found references: `![alt](path "title")` (also `<path with spaces>`), reference 
 - Uploads are cached by file content and uploader configuration, so unchanged files are not uploaded again. Switching or reconfiguring the uploader uploads them again; `--force-upload` always does.
 - A copy of the rewritten Markdown is written next to the original as `<name>.picgo.md`. Set `settings.picgoCloud.pageLocalCopy` to `false` in the config file to turn it off (the PicGo app uses the same key), or pass `--no-local-copy` / `--local-copy` for one run.
 - The file is bound to its page per PicGo Cloud account. `save` refuses to overwrite a draft that was edited elsewhere (use `--replace-cloud-draft` after reviewing it), and `publish` refuses a draft that changed elsewhere or a Markdown file that changed after the last save (`--ignore-local-changes` publishes the saved draft anyway). `--new-page` saves as a new page; `bind <md> --page <id>` connects a moved file to an existing page.
-- An interrupted publish or withdraw is retried with the same request key when you run the command again. `status --forget-pending <key>` drops it locally.
+- A publish or withdraw that fails without a definite answer (network error, 429, 5xx) is retried twice with the same request key. If it still fails, running the command again retries it, and `status --forget-pending <key>` drops it locally.
+- Saving a file whose draft is already in the cloud does not create a new draft version; the result has `unchanged: true`.
 
 #### Inspect current module config
 
