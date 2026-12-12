@@ -491,7 +491,7 @@ try {
 }
 ```
 
-`approvedFiles` may also be a callback that receives the scan made by `save` and returns the approved paths, or `false` to cancel. Other methods: `getAccess`, `getStatus`, `forgetPending`, `bind`, `withdraw`, `list` and `get`.
+`approvedFiles` may also be a callback that receives the scan made by `save` and returns the approved paths, or `false` to cancel. Apps embedding PicGo can pass their own upload API as `guiApi` (`{ upload(inputs: string[]): Promise<IImgInfo[]> }`, the same `guiApi` that GUI plugins such as picgo-plugin-pic-migrater receive). Each approved file is then uploaded with `guiApi.upload([path])` and behaves like a normal upload in that app: rename, album, clipboard and notifications. Without it, `ctx.upload([path])` is used. The GUI uploads with its current uploader, so `uploader`/`configName`/`configId` are ignored with `guiApi`. Files are uploaded one per call, so progress stays per file and each result maps back to its input. A result without `imgUrl` counts as a failure for that file. The upload cache works the same with or without `guiApi`. Other methods: `getAccess`, `getStatus`, `forgetPending`, `bind`, `withdraw`, `list` and `get`.
 
 To act on a page listed from the cloud without a local file, use its ID:
 

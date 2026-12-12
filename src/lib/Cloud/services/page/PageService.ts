@@ -3,7 +3,7 @@ import { open, readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
 import type { ILocalesKey } from '../../../../i18n/zh-CN'
-import type { IImgInfo, IPicGo, IStringKeyMap, IUploaderConfigItem, UploadOption } from '../../../../types'
+import type { IGuiUploader, IImgInfo, IPicGo, IStringKeyMap, IUploaderConfigItem, UploadOption } from '../../../../types'
 import {
   PageAssetKind,
   PageErrorCode,
@@ -324,12 +324,11 @@ class PageService implements ICloudPageManager {
     return await this.withBinding(access.userId, sourcePath, async (existing, write) => {
       if (existing?.pending) throw this.error(PageErrorCode.OperationPending, {}, { details: this.toPending(existing.pending) })
       if (existing?.created && options.newPage !== true) this.requireSourceType(existing.sourceType ?? PageSourceType.Markdown, sourceType)
+      // The GUI uploads with its current uploader, so upload options only apply without `guiApi`.
       const scanned = await this.scanSource(sourcePath, {
         cover: typeof options.cover === 'string' ? options.cover : undefined,
         forceUpload: options.forceUpload,
-        uploader: options.uploader,
-        configName: options.configName,
-        configId: options.configId
+        ...(options.guiApi ? {} : { uploader: options.uploader, configName: options.configName, configId: options.configId })
       }, access.userId)
       const approved = await this.resolveApproval(scanned.scan, options.approvedFiles)
 
@@ -345,7 +344,7 @@ class PageService implements ICloudPageManager {
         })
       }
 
-      const outcome = await this.uploadFiles(scanned, approved, options.forceUpload === true)
+      const outcome = await this.uploadFiles(scanned, approved, options.forceUpload === true, options.guiApi)
       const replacements: IMarkdownReplacement[] = []
       const warnings: IPageScanWarning[] = [...scanned.warnings]
       for (const file of [...outcome.uploaded, ...outcome.cached]) {
@@ -724,7 +723,8 @@ class PageService implements ICloudPageManager {
   private async uploadFiles (
     scanned: IScannedSource,
     approved: Set<string>,
-    forceUpload: boolean
+    forceUpload: boolean,
+    guiApi?: IGuiUploader
   ): Promise<Pick<IPageSaveResult, 'uploaded' | 'cached' | 'failed' | 'missing' | 'skipped'>> {
     const uploaded: IPageUploadedFile[] = []
     const cached: IPageUploadedFile[] = []
@@ -765,7 +765,7 @@ class PageService implements ICloudPageManager {
         continue
       }
       progress(PageUploadStage.Uploading)
-      const attempt = await this.uploadOne(file.path, scanned.identity.option)
+      const attempt = await this.uploadOne(file.path, scanned.identity.option, guiApi)
       if (attempt.url) {
         await cache.set(cacheKey, attempt.url, file.size ?? 0)
         uploaded.push({ ...result, url: attempt.url })
@@ -780,16 +780,23 @@ class PageService implements ICloudPageManager {
   }
 
   /** Uploads one file through the normal `ctx.upload` pipeline so transformers and plugins apply. */
-  private async uploadOne (filePath: string, option: UploadOption | undefined): Promise<{ url: string, reason: string }> {
+  /**
+   * Uploads one file: with the desktop app's `guiApi` when given (a normal GUI upload), otherwise through `ctx.upload`,
+   * so transformers and plugins apply either way. One file per call keeps progress per file and makes the result
+   * unambiguous; the item is still matched by `origin` when the uploader reports it. No URL means failure.
+   */
+  private async uploadOne (filePath: string, option: UploadOption | undefined, guiApi?: IGuiUploader): Promise<{ url: string, reason: string }> {
     let lastError: unknown
     const onFailed = (error: unknown): void => {
       lastError = error
     }
     this.ctx.on(IBuildInEvent.FAILED, onFailed)
     try {
-      const result = await this.ctx.upload([filePath], option)
-      const item: IImgInfo | undefined = Array.isArray(result) ? result.find(output => typeof output.imgUrl === 'string' && output.imgUrl !== '') : undefined
-      if (item?.imgUrl) return { url: item.imgUrl, reason: '' }
+      const result = guiApi ? await guiApi.upload([filePath]) : await this.ctx.upload([filePath], option)
+      const items: IImgInfo[] = Array.isArray(result) ? result : []
+      const item = items.find(output => output?.origin === filePath && typeof output.imgUrl === 'string' && output.imgUrl !== '')
+        ?? (items.length === 1 ? items[0] : undefined)
+      if (typeof item?.imgUrl === 'string' && item.imgUrl !== '') return { url: item.imgUrl, reason: '' }
       const reasonSource = result instanceof Error ? result : lastError
       return { url: '', reason: this.describeError(reasonSource) }
     } catch (error) {

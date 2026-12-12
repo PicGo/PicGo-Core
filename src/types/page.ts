@@ -1,3 +1,5 @@
+import type { IGuiUploader } from './index'
+
 /**
  * Public types of the PicGo Cloud Page workflow (`ctx.cloud.page`).
  *
@@ -324,6 +326,12 @@ export interface IPageSaveOptions extends Omit<IPageScanOptions, 'cover'> {
   replaceCloudDraft?: boolean
   /** Write `<name>.picgo.md` next to the Markdown. Defaults to `settings.picgoCloud.pageLocalCopy` (default true). */
   localCopy?: boolean
+  /**
+   * The PicGo desktop app's upload API. When given, each approved file is uploaded with `guiApi.upload([path])`, so it
+   * behaves like a normal GUI upload (rename, album, clipboard, notifications); otherwise `ctx.upload([path])` is
+   * used. The GUI uploads with its current uploader, so `uploader`/`configName`/`configId` are ignored with it.
+   */
+  guiApi?: IGuiUploader
 }
 
 export interface IPageFileResult {
