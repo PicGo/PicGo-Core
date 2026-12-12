@@ -163,6 +163,7 @@ export const ZH_TW: ILocales = {
   SERVER_PAGE_INVALID_PATH: 'path 必須是一個已存在的 .md、.markdown、.html 或 .htm 檔案的絕對路徑',
   SERVER_PAGE_INVALID_PARAMETER: '參數 ${parameter} 無效',
   SERVER_PAGE_NEW_PAGE_WITH_ID: 'pageId 與 newPage 不能同時使用',
+  SERVER_PAGE_LOGIN_REQUIRED_IN_APP: '請先在 PicGo 應用程式中登入 PicGo Cloud，然後重試。',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'URL 重寫結果為空，請檢查你的規則設定',

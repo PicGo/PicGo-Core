@@ -163,6 +163,7 @@ export const AR: ILocales = {
   SERVER_PAGE_INVALID_PATH: 'يجب أن يكون path مسارًا مطلقًا لملف موجود بامتداد .md أو .markdown أو .html أو .htm',
   SERVER_PAGE_INVALID_PARAMETER: 'معامل غير صالح: ${parameter}',
   SERVER_PAGE_NEW_PAGE_WITH_ID: 'لا يمكن استخدام pageId و newPage معًا',
+  SERVER_PAGE_LOGIN_REQUIRED_IN_APP: 'يُرجى تسجيل الدخول إلى PicGo Cloud في تطبيق PicGo أولًا، ثم المحاولة مرة أخرى.',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'أعطت إعادة كتابة الرابط نتيجة فارغة، يُرجى التحقق من إعداد القاعدة',

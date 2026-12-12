@@ -163,6 +163,7 @@ export const KO: ILocales = {
   SERVER_PAGE_INVALID_PATH: 'path는 존재하는 .md, .markdown, .html 또는 .htm 파일의 절대 경로여야 합니다',
   SERVER_PAGE_INVALID_PARAMETER: '잘못된 매개변수: ${parameter}',
   SERVER_PAGE_NEW_PAGE_WITH_ID: 'pageId와 newPage는 함께 사용할 수 없습니다',
+  SERVER_PAGE_LOGIN_REQUIRED_IN_APP: '먼저 PicGo 앱에서 PicGo Cloud에 로그인한 다음 다시 시도하세요.',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'URL 재작성 결과가 비어 있습니다. 규칙 설정을 확인해 주세요',

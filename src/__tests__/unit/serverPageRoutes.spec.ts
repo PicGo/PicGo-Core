@@ -8,7 +8,7 @@ import { EN } from '../../i18n/en'
 import { createPageError } from '../../lib/Cloud/services/page/errors'
 import { UploadOptionError, UploadOptionErrorCode } from '../../lib/UploadOption'
 import { PageErrorCode, PageFileStatus } from '../../types/page'
-import type { II18nManager, IImgInfo, IPicGo } from '../../types'
+import type { II18nManager, IImgInfo, IPicGo, UploadOptions } from '../../types'
 import type { IServerUploadAdapter } from '../../types/internal'
 import type {
   ICloudPageManager,
@@ -125,7 +125,7 @@ const setup = async (config: Record<string, unknown> = {}): Promise<ITestContext
   for (const imagePath of imagePaths) await fs.writeFile(imagePath, 'png')
 
   // Like PageService: approves the scan, then uploads every approved file with one `guiApi.upload` / `ctx.upload` call each.
-  const upload = vi.fn(async (input?: string[]) => (input ?? []).map(item => ({ origin: item, imgUrl: `https://core.example/${path.basename(item)}` })))
+  const upload = vi.fn(async (input?: string[], _options?: UploadOptions) => (input ?? []).map(item => ({ origin: item, imgUrl: `https://core.example/${path.basename(item)}` })))
   const page: PageMocks = {
     scan: vi.fn(async (filePath: string): Promise<IPageScanResult> => createScan(filePath, imagePaths, path.join(dir, 'missing.png'))),
     save: vi.fn(async (filePath: string, options: IPageSaveOptions): Promise<IPageSaveResult> => {
@@ -133,7 +133,12 @@ const setup = async (config: Record<string, unknown> = {}): Promise<ITestContext
       const approved = typeof options.approvedFiles === 'function' ? await options.approvedFiles(scan) : options.approvedFiles
       const result = createSaveResult(filePath)
       for (const item of approved === false ? [] : approved) {
-        const output: IImgInfo[] = options.guiApi ? await options.guiApi.upload([item]) : await upload([item])
+        // Like PageService: a requested uploader goes to `guiApi.upload` as the second argument, otherwise none is given.
+        const requested = options.uploader ?? options.configName ?? options.configId
+        const option = requested === undefined ? undefined : { uploader: options.uploader, configName: options.configName, configId: options.configId }
+        const output: IImgInfo[] = options.guiApi
+          ? await (option ? options.guiApi.upload([item], option) : options.guiApi.upload([item]))
+          : await upload([item], option)
         result.uploaded.push({ path: item, displayPath: item, kind: scan.files[0].kind, isCover: false, references: [], url: output[0].imgUrl ?? '' })
       }
       return result
@@ -230,15 +235,22 @@ describe('ServerManager page routes', () => {
     expect(test.page.scan).toHaveBeenCalledTimes(2)
   })
 
-  it('scans with the desktop app uploader when an adapter is installed', async () => {
+  it('scans with the requested uploader when an adapter is installed, and reports invalid options as 400', async () => {
     const test = await setup()
     const uploadPaths = vi.fn(async () => [])
     const baseUrl = await start(test, { uploadClipboard: async () => [], uploadPaths })
 
     const res = await postJson(`${baseUrl}/page/scan`, { path: test.markdownPath, uploader: 'github', configId: 'abc' })
     expect(res.status).toBe(200)
-    expect(test.page.scan).toHaveBeenCalledWith(test.markdownPath, { cover: undefined, forceUpload: undefined })
+    expect(test.page.scan).toHaveBeenCalledWith(test.markdownPath, {
+      cover: undefined, forceUpload: undefined, uploader: 'github', configName: undefined, configId: 'abc'
+    })
     expect(uploadPaths).not.toHaveBeenCalled()
+
+    test.page.scan.mockRejectedValueOnce(new UploadOptionError(UploadOptionErrorCode.UnknownUploader, 'unknown uploader'))
+    const invalid = await postJson(`${baseUrl}/page/scan`, { path: test.markdownPath, uploader: 'nope' })
+    expect(invalid.status).toBe(400)
+    expect(await toJson(invalid)).toEqual({ success: false, code: UploadOptionErrorCode.UnknownUploader, message: 'unknown uploader' })
   })
 
   it('saves a draft with the CLI options and uploads media through ctx.upload without an adapter', async () => {
@@ -303,7 +315,7 @@ describe('ServerManager page routes', () => {
     }
     const baseUrl = await start(test, { uploadClipboard: async () => [], uploadPaths, runBatch })
 
-    const res = await postJson(`${baseUrl}/page/save`, { path: test.markdownPath, uploader: 'github' })
+    const res = await postJson(`${baseUrl}/page/save`, { path: test.markdownPath })
     expect(res.status).toBe(200)
     const body = await toJson(res)
     expect(body.result.uploaded.map((file: { url: string }) => file.url)).toEqual(['https://gui.example/a.png', 'https://gui.example/b.png'])
@@ -314,6 +326,27 @@ describe('ServerManager page routes', () => {
     expect(events).toEqual(['batch:start', 'upload:a.png', 'upload:b.png', 'batch:end'])
     const [, options] = test.page.save.mock.calls[0] as [string, IPageSaveOptions]
     expect(options.guiApi).toBeDefined()
+    // Without a requested uploader the adapter gets no options, so the app uses its current uploader.
+    expect(uploadPaths.mock.calls.every(call => call.length === 1)).toBe(true)
+
+    // A requested uploader reaches the app's upload flow.
+    uploadPaths.mockClear()
+    const withOption = await postJson(`${baseUrl}/page/save`, { path: test.markdownPath, uploader: 'github', configName: 'Work' })
+    expect(withOption.status).toBe(200)
+    expect(uploadPaths).toHaveBeenCalledTimes(2)
+    expect(uploadPaths).toHaveBeenNthCalledWith(1, [test.imagePaths[0]], { uploader: 'github', configName: 'Work', configId: undefined })
+    expect(test.page.save).toHaveBeenLastCalledWith(test.markdownPath, expect.objectContaining({ uploader: 'github', configName: 'Work' }))
+  })
+
+  it('tells the user to sign in in the desktop app when the adapter is installed', async () => {
+    const test = await setup()
+    const baseUrl = await start(test, { uploadClipboard: async () => [], uploadPaths: async () => [] })
+
+    test.page.save.mockRejectedValueOnce(createPageError(test.ctx, PageErrorCode.LoginRequired))
+    const res = await postJson(`${baseUrl}/page/save`, { path: test.markdownPath })
+    expect(res.status).toBe(401)
+    expect(await toJson(res)).toEqual({ success: false, code: 'PAGE_LOGIN_REQUIRED', message: EN.SERVER_PAGE_LOGIN_REQUIRED_IN_APP })
+    expect(EN.SERVER_PAGE_LOGIN_REQUIRED_IN_APP).not.toContain('picgo login')
   })
 
   it('works with an adapter without runBatch and turns adapter errors into guiApi failures', async () => {

@@ -163,6 +163,7 @@ export const JA: ILocales = {
   SERVER_PAGE_INVALID_PATH: 'path は既存の .md、.markdown、.html、.htm ファイルの絶対パスである必要があります',
   SERVER_PAGE_INVALID_PARAMETER: '無効なパラメーター: ${parameter}',
   SERVER_PAGE_NEW_PAGE_WITH_ID: 'pageId と newPage は同時に指定できません',
+  SERVER_PAGE_LOGIN_REQUIRED_IN_APP: 'まず PicGo アプリで PicGo Cloud にサインインしてから、もう一度お試しください。',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'URLリライト結果が空です。ルール設定を確認してください',

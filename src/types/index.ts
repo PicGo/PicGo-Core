@@ -1056,7 +1056,11 @@ export interface IPicGoPluginInterface {
  * picgo-plugin-pic-migrater). Uploads run as normal GUI uploads: rename, album, clipboard and notifications.
  */
 export interface IGuiUploader {
-  upload: (inputs: string[]) => Promise<IImgInfo[]>
+  /**
+   * `options` selects a saved uploader configuration for this upload, like `picgo.upload(inputs, options)`. It is only
+   * given when the caller requested one; implementations that ignore it upload with the app's current uploader.
+   */
+  upload: (inputs: string[], options?: UploadOptions) => Promise<IImgInfo[]>
 }
 
 export interface IGuiMenuItem {

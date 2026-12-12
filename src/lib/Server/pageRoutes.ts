@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ILocalesKey } from '../../i18n/zh-CN'
-import type { IGuiUploader, IPicGo, IStringKeyMap } from '../../types'
+import type { IGuiUploader, IPicGo, IStringKeyMap, UploadOptions } from '../../types'
 import type { IServerUploadAdapter } from '../../types/internal'
 import { PageErrorCode, PageFileStatus } from '../../types/page'
 import type { IPageSaveOptions, IPageSaveResult, IPageScanResult } from '../../types/page'
@@ -71,9 +71,11 @@ class PageRouteArgumentError extends Error {
   readonly code = PageRouteErrorCode.InvalidArguments
 }
 
-const toErrorResponse = (error: unknown): { status: ContentfulStatusCode, body: IPageRouteErrorBody } => {
+/** `appLoginMessage` replaces the CLI's "run `picgo login`" hint when the desktop app runs the server. */
+const toErrorResponse = (error: unknown, appLoginMessage?: string): { status: ContentfulStatusCode, body: IPageRouteErrorBody } => {
   if (isPageError(error)) {
-    const body: IPageRouteErrorBody = { success: false, code: error.code, message: error.message }
+    const message = error.code === PageErrorCode.LoginRequired && appLoginMessage !== undefined ? appLoginMessage : error.message
+    const body: IPageRouteErrorBody = { success: false, code: error.code, message }
     if (error.details !== undefined) body.details = error.details
     return { status: PAGE_ERROR_STATUS[error.code] ?? 500, body }
   }
@@ -160,8 +162,8 @@ const requireSourcePath = async (value: unknown, t: Translate): Promise<string> 
 
 /** Uploads page media through the desktop app's upload flow (rename, album, notifications, clipboard). */
 const createAdapterGuiUploader = (adapter: IServerUploadAdapter): IGuiUploader => ({
-  upload: async (inputs: string[]) => {
-    const output = await adapter.uploadPaths(inputs)
+  upload: async (inputs: string[], options?: UploadOptions) => {
+    const output = options ? await adapter.uploadPaths(inputs, options) : await adapter.uploadPaths(inputs)
     if (output instanceof Error) throw output
     return output
   }
@@ -189,7 +191,8 @@ const registerPageRoutes = (app: Hono<any, any, any>, ctx: IPicGo, getUploadAdap
     try {
       return c.json({ success: true, result: await action() }, 200)
     } catch (error) {
-      const { status, body } = toErrorResponse(error)
+      const appLoginMessage = getUploadAdapter?.() ? t('SERVER_PAGE_LOGIN_REQUIRED_IN_APP') : undefined
+      const { status, body } = toErrorResponse(error, appLoginMessage)
       if (status >= 500) ctx.log.error(error instanceof Error ? error : body.message)
       return c.json(body, status)
     }
@@ -210,15 +213,12 @@ const registerPageRoutes = (app: Hono<any, any, any>, ctx: IPicGo, getUploadAdap
     // `pageId`/`newPage` are validated like save but do not change the scan: it does not depend on the binding.
     const { sourcePath } = await readPageTarget(body)
     const cover = optionalCover(body, t)
-    const uploader = optionalString(body, 'uploader', t)
-    const configName = optionalString(body, 'configName', t)
-    const configId = optionalString(body, 'configId', t)
-    // With the desktop app, save uploads with the app's current uploader, so the scan (and its cache hits) must too.
-    const uploaderOptions = getUploadAdapter?.() ? {} : { uploader, configName, configId }
     return await ctx.cloud.page.scan(sourcePath, {
       cover: cover ?? undefined,
       forceUpload: optionalBoolean(body, 'forceUpload', t),
-      ...uploaderOptions
+      uploader: optionalString(body, 'uploader', t),
+      configName: optionalString(body, 'configName', t),
+      configId: optionalString(body, 'configId', t)
     })
   }))
 
@@ -235,7 +235,6 @@ const registerPageRoutes = (app: Hono<any, any, any>, ctx: IPicGo, getUploadAdap
       replaceCloudDraft: optionalBoolean(body, 'replaceCloudDraft', t),
       forceUpload: optionalBoolean(body, 'forceUpload', t),
       localCopy: optionalBoolean(body, 'localCopy', t),
-      // Ignored by PageService when `guiApi` is given: the desktop app uploads with its current uploader.
       uploader: optionalString(body, 'uploader', t),
       configName: optionalString(body, 'configName', t),
       configId: optionalString(body, 'configId', t),

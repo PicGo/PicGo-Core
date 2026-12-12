@@ -161,6 +161,7 @@ export const ZH_CN = {
   SERVER_PAGE_INVALID_PATH: 'path 必须是一个已存在的 .md、.markdown、.html 或 .htm 文件的绝对路径',
   SERVER_PAGE_INVALID_PARAMETER: '参数 ${parameter} 无效',
   SERVER_PAGE_NEW_PAGE_WITH_ID: 'pageId 与 newPage 不能同时使用',
+  SERVER_PAGE_LOGIN_REQUIRED_IN_APP: '请先在 PicGo 应用中登录 PicGo Cloud，然后重试。',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'URL 重写结果为空，请检查你的规则配置',

@@ -163,6 +163,7 @@ export const EN: ILocales = {
   SERVER_PAGE_INVALID_PATH: 'path must be the absolute path of an existing .md, .markdown, .html or .htm file',
   SERVER_PAGE_INVALID_PARAMETER: 'Invalid parameter: ${parameter}',
   SERVER_PAGE_NEW_PAGE_WITH_ID: 'pageId and newPage cannot be used together',
+  SERVER_PAGE_LOGIN_REQUIRED_IN_APP: 'Please sign in to PicGo Cloud in the PicGo app first, then try again.',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'URL rewrite produced an empty result, please check your rule config',
