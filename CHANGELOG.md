@@ -1,3 +1,23 @@
+# :tada: 3.3.0 (2026-12-12)
+
+
+### :sparkles: Features
+
+* **cloud:** publish Markdown and HTML pages with local media upload ([#214](https://github.com/PicGo/PicGo-Core/issues/214)) ([40a5aa4](https://github.com/PicGo/PicGo-Core/commit/40a5aa4))
+
+
+### :bug: Bug Fixes
+
+* **cli:** make upload and uploader list output machine-readable ([#204](https://github.com/PicGo/PicGo-Core/issues/204)) ([a3ca689](https://github.com/PicGo/PicGo-Core/commit/a3ca689))
+* **cloud:** recover expired multipart upload sessions ([#213](https://github.com/PicGo/PicGo-Core/issues/213)) ([8800416](https://github.com/PicGo/PicGo-Core/commit/8800416))
+
+
+### :pencil: Documentation
+
+* **agents:** keep OpenSpec files out of the repository ([#215](https://github.com/PicGo/PicGo-Core/issues/215)) ([57997f5](https://github.com/PicGo/PicGo-Core/commit/57997f5))
+
+
+
 ## :tada: 3.2.2 (2026-12-04)
 
 
