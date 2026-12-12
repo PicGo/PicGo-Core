@@ -9,7 +9,8 @@ import { rebuildApp } from './utils'
 import { registerCoreRoutes } from './routes'
 import { logger } from 'hono/logger'
 import { cors } from 'hono/cors'
-import { BuiltinRoutePath, isBuiltinRoutePath } from '../Routes/routePath'
+import { isBuiltinRoutePath, isPageRoutePath, isPublicBuiltinRoutePath } from '../Routes/routePath'
+import { PageRouteErrorCode, registerPageRoutes } from './pageRoutes'
 import type { ILocalesKey } from '../../i18n/zh-CN'
 import type { IServerUploadAdapter } from '../../types/internal'
 
@@ -129,6 +130,8 @@ class ServerManager implements IServerManager {
   }
 
   private initMiddleware (): void {
+    // Before CORS, so a preflight to a page route gets no Access-Control-Allow-* headers either.
+    this.app.use((c, next) => this.rejectBrowserPageRequest(c, next))
     this.app.use(cors())
     this.app.use((c, next) => this.handleAuth(c, next))
     // TODO: replace with custom logger with ctx.log
@@ -137,6 +140,19 @@ class ServerManager implements IServerManager {
 
   private initCoreRoutes (): void {
     registerCoreRoutes(this.app, this.ctx, () => this.uploadAdapter)
+    registerPageRoutes(this.app, this.ctx, () => this.uploadAdapter)
+  }
+
+  /**
+   * Page routes save and publish with the user's PicGo Cloud login, while CORS is open to every origin and the secret
+   * is optional. Browsers always send `Origin` on cross-origin requests and pages cannot remove it; local tools (curl,
+   * Node.js, agent skills) do not send it. So any page route request with `Origin` is refused, preflights included.
+   */
+  private async rejectBrowserPageRequest (c: Context, next: () => Promise<void>): Promise<Response | void> {
+    if (isPageRoutePath(this.getRequestPath(c)) && c.req.raw.headers.has('origin')) {
+      return c.json({ success: false, code: PageRouteErrorCode.OriginNotAllowed, message: this.t('SERVER_PAGE_ORIGIN_FORBIDDEN') }, 403)
+    }
+    return await next()
   }
 
   private t<T extends ILocalesKey> (key: T, args?: Record<string, string>): string {
@@ -160,7 +176,7 @@ class ServerManager implements IServerManager {
     if (method.toUpperCase() === 'OPTIONS') return true
     if (path === '' || path === '/') return true
     if (this.isStaticPath(path)) return true
-    if (isBuiltinRoutePath(path) && path !== BuiltinRoutePath.UPLOAD) return true
+    if (isPublicBuiltinRoutePath(path)) return true
     return false
   }
 

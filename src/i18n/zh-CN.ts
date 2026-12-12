@@ -157,6 +157,11 @@ export const ZH_CN = {
   SERVER_AUTH_DISABLED_WARNING: '[PicGo Server] 警告：认证已关闭，任何人都可以上传图片。',
   SERVER_AUTH_UNAUTHORIZED_REQUEST: '[PicGo Server] 未授权的请求，来源 ${ip}',
   SERVER_AUTH_QUERY_SECRET_WARNING: '[PicGo Server] 警告：通过 URL 参数传递 secret 不安全，请使用 Authorization Header。',
+  SERVER_PAGE_ORIGIN_FORBIDDEN: 'PicGo Server 的页面接口不接受浏览器请求（带 Origin 头的请求）。请在本机用 curl、Node.js 等工具调用，或使用 picgo cloud page 命令。',
+  SERVER_PAGE_INVALID_PATH: 'path 必须是一个已存在的 .md、.markdown、.html 或 .htm 文件的绝对路径',
+  SERVER_PAGE_INVALID_PARAMETER: '参数 ${parameter} 无效',
+  SERVER_PAGE_NEW_PAGE_WITH_ID: 'pageId 与 newPage 不能同时使用',
+  SERVER_PAGE_LOGIN_REQUIRED_IN_APP: '请先在 PicGo 应用中登录 PicGo Cloud，然后重试。',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'URL 重写结果为空，请检查你的规则配置',

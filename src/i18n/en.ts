@@ -159,6 +159,11 @@ export const EN: ILocales = {
   SERVER_AUTH_DISABLED_WARNING: '[PicGo Server] Warning: Authentication disabled. Anyone can upload images.',
   SERVER_AUTH_UNAUTHORIZED_REQUEST: '[PicGo Server] Unauthorized request from ${ip}',
   SERVER_AUTH_QUERY_SECRET_WARNING: '[PicGo Server] Warning: Passing secret via URL query is insecure. Please use Authorization header.',
+  SERVER_PAGE_ORIGIN_FORBIDDEN: 'PicGo Server page routes do not accept browser requests (requests with an Origin header). Call them from a local tool such as curl or Node.js, or use the picgo cloud page command.',
+  SERVER_PAGE_INVALID_PATH: 'path must be the absolute path of an existing .md, .markdown, .html or .htm file',
+  SERVER_PAGE_INVALID_PARAMETER: 'Invalid parameter: ${parameter}',
+  SERVER_PAGE_NEW_PAGE_WITH_ID: 'pageId and newPage cannot be used together',
+  SERVER_PAGE_LOGIN_REQUIRED_IN_APP: 'Please sign in to PicGo Cloud in the PicGo app first, then try again.',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'URL rewrite produced an empty result, please check your rule config',

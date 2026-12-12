@@ -211,20 +211,41 @@ describe('save', () => {
         return [{ fileName: 'other', origin: '/elsewhere.png', imgUrl: 'https://wrong.test/x' }, { fileName: name, origin: inputs[0], imgUrl: `https://gui.test/${count}/${name}` }]
       })
     }
-    const result = await fake.page.save(markdownPath, { approvedFiles: approved, guiApi, uploader: 'github' })
+    const result = await fake.page.save(markdownPath, { approvedFiles: approved, guiApi })
     expect(fake.upload).not.toHaveBeenCalled()
     expect(guiApi.upload.mock.calls.map(call => call[0].map(input => path.basename(input)))).toEqual([['shot.png'], ['logo.png'], ['clip.mp4']])
+    // No option was requested, so the app gets none and uses its current uploader.
+    expect(guiApi.upload.mock.calls.every(call => call.length === 1)).toBe(true)
     expect(result.uploaded).toEqual([expect.objectContaining({ displayPath: './img/shot.png', url: 'https://gui.test/1/shot.png' })])
     expect(result.failed.map(file => [file.displayPath, file.reason])).toEqual([
       ['./img/logo.png', 'CLOUD_PAGE_UPLOAD_NO_RESULT'],
       ['./media/clip.mp4', 'GUI upload cancelled']
     ])
     expect(String(lastDraft().markdown)).toContain('(https://gui.test/1/shot.png "The shot")')
-    // The cache key uses the current uploader, not the ignored option, and later saves reuse it.
+    // The cache key uses the current uploader, and later saves reuse it.
     expect((await fake.page.scan(markdownPath)).uploader.type).toBe('smms')
     const again = await fake.page.save(markdownPath, { approvedFiles: [path.join(directory, 'img', 'shot.png')], guiApi })
     expect(again.cached.map(file => file.url)).toEqual(['https://gui.test/1/shot.png'])
     expect(guiApi.upload).toHaveBeenCalledTimes(3)
+  })
+
+  it('passes a requested uploader to guiApi and keys the cache with it', async () => {
+    const fake = setup()
+    const shot = path.join(directory, 'img', 'shot.png')
+    const guiApi = {
+      upload: vi.fn(async (inputs: string[]): Promise<IImgInfo[]> => [{ origin: inputs[0], imgUrl: `https://gui.test/${path.basename(inputs[0])}` }])
+    }
+    expect((await fake.page.scan(markdownPath, { uploader: 'smms' })).uploader).toEqual({ type: 'smms', configId: 'smms-1', configName: 'Default' })
+    const result = await fake.page.save(markdownPath, { approvedFiles: [shot], guiApi, uploader: 'smms' })
+    expect(result.uploaded.map(file => file.url)).toEqual(['https://gui.test/shot.png'])
+    expect(guiApi.upload).toHaveBeenCalledWith([shot], { uploader: 'smms', configName: undefined, configId: undefined })
+    expect(fake.upload).not.toHaveBeenCalled()
+    // The URL is cached for the requested uploader, not for the current one.
+    expect((await fake.page.scan(markdownPath, { uploader: 'smms' })).files.find(file => file.path === shot)?.cachedUrl).toBe('https://gui.test/shot.png')
+    expect((await fake.page.scan(markdownPath)).files.find(file => file.path === shot)?.cachedUrl).toBeNull()
+    // Unknown options fail before anything is uploaded, as without guiApi.
+    await expect(fake.page.save(markdownPath, { approvedFiles: [shot], guiApi, uploader: 'nope' })).rejects.toMatchObject({ code: 'UNKNOWN_UPLOADER' })
+    expect(guiApi.upload).toHaveBeenCalledTimes(1)
   })
 
   it('keeps local paths for files that were not approved', async () => {

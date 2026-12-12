@@ -324,11 +324,13 @@ class PageService implements ICloudPageManager {
     return await this.withBinding(access.userId, sourcePath, async (existing, write) => {
       if (existing?.pending) throw this.error(PageErrorCode.OperationPending, {}, { details: this.toPending(existing.pending) })
       if (existing?.created && options.newPage !== true) this.requireSourceType(existing.sourceType ?? PageSourceType.Markdown, sourceType)
-      // The GUI uploads with its current uploader, so upload options only apply without `guiApi`.
+      // Upload options apply with `guiApi` too: they are passed to `guiApi.upload`, and the cache key uses them.
       const scanned = await this.scanSource(sourcePath, {
         cover: typeof options.cover === 'string' ? options.cover : undefined,
         forceUpload: options.forceUpload,
-        ...(options.guiApi ? {} : { uploader: options.uploader, configName: options.configName, configId: options.configId })
+        uploader: options.uploader,
+        configName: options.configName,
+        configId: options.configId
       }, access.userId)
       const approved = await this.resolveApproval(scanned.scan, options.approvedFiles)
 
@@ -782,7 +784,6 @@ class PageService implements ICloudPageManager {
     return { uploaded, cached, failed, missing, skipped }
   }
 
-  /** Uploads one file through the normal `ctx.upload` pipeline so transformers and plugins apply. */
   /**
    * Uploads one file: with the desktop app's `guiApi` when given (a normal GUI upload), otherwise through `ctx.upload`,
    * so transformers and plugins apply either way. One file per call keeps progress per file and makes the result
@@ -795,7 +796,10 @@ class PageService implements ICloudPageManager {
     }
     this.ctx.on(IBuildInEvent.FAILED, onFailed)
     try {
-      const result = guiApi ? await guiApi.upload([filePath]) : await this.ctx.upload([filePath], option)
+      // Without a requested option, `guiApi.upload` gets no second argument and the app uses its current uploader.
+      const result = guiApi
+        ? await (option ? guiApi.upload([filePath], option) : guiApi.upload([filePath]))
+        : await this.ctx.upload([filePath], option)
       const items: IImgInfo[] = Array.isArray(result) ? result : []
       const item = items.find(output => output?.origin === filePath && typeof output.imgUrl === 'string' && output.imgUrl !== '')
         ?? (items.length === 1 ? items[0] : undefined)

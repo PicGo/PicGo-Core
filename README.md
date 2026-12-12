@@ -219,6 +219,33 @@ Upload options do not change global defaults or save the requested configuration
 
 Applications providing a custom internal server upload adapter must forward the optional `UploadOptions` argument to `picgo.upload`: `uploadPaths(paths, options)` forwards to `picgo.upload(paths, options)`, and `uploadClipboard(options)` forwards to `picgo.upload(undefined, options)`. Existing adapters can still handle requests without selectors, but ignoring these options will ignore the requested destination.
 
+##### PicGo Cloud Page routes
+
+The server (both `picgo server` and the PicGo desktop app) also exposes the [Cloud Page](#publish-markdown-as-a-picgo-cloud-page) workflow. The routes behave like `picgo cloud page …` with `--yes`, use the current PicGo Cloud login, and take JSON:
+
+| Route | Input | Same as |
+| --- | --- | --- |
+| `POST /page/scan` | `{ path, pageId?, newPage?, cover?, forceUpload?, uploader?, configName?, configId? }` | `picgo cloud page scan <path>` |
+| `POST /page/save` | `{ path, pageId?, newPage?, title?, cover?, localCopy?, replaceCloudDraft?, forceUpload?, uploader?, configName?, configId? }` | `picgo cloud page save <path> --yes` |
+| `POST /page/publish` | `{ pageId, expectedDraftVersion?, expectedPublicationVersion? }` | `picgo cloud page publish --page <id>` |
+| `POST /page/withdraw` | `{ pageId, expectedPublicationVersion? }` | `picgo cloud page withdraw --page <id>` |
+| `GET /page/list?search=&limit=&offset=` | query string | `picgo cloud page list` |
+| `GET /page/status?path=` | query string | `picgo cloud page status <path>` |
+
+- `POST /page/scan` is read-only: it reports what a save with the same body would upload (`result.files` with `status` `ready` / `missing` / `unsupported`, `size` and `cachedUrl`, plus `suggestedTitle`, `inline`, `uploader` and `warnings`) and never uploads, binds or saves. `pageId` and `newPage` are validated but do not change the scan, so the same body can be sent to scan and then to save.
+- `POST /page/save` uploads every ready local media file found in the page and saves the private draft. It **never publishes**; call `POST /page/publish` with the returned `result.page.id` for that.
+- A save where some uploads failed still answers HTTP 200 with `success: true`: the draft is saved, the failed files are listed in `result.failed` and keep their local path in the draft. Check `result.failed.length` (and `result.missing`) after every save.
+- `path` must be the absolute path of an existing `.md`, `.markdown`, `.html` or `.htm` file. A relative `cover` path resolves against the page file; `cover: null` removes the cover. `pageId` saves the file into that existing page and cannot be combined with `newPage`: the file is first bound to that page (like `picgo cloud page bind`) unless it is already bound to it. The bind and the save are separate steps, so if the save then fails, the file stays bound to the new page.
+- In the desktop app, page media goes through the app's own upload flow (rename, album, notifications, clipboard). `uploader`, `configName` and `configId` work as for `POST /upload` in both `picgo server` and the desktop app: they choose a saved configuration for this request only, `result.uploader` and `cachedUrl` reflect it, and an unknown or ambiguous selection answers 400 with the same codes as `POST /upload`. Without them, the current uploader (the app's, in the desktop app) is used.
+- Success is `{ success: true, result }`, where `result` is the same JSON the CLI prints. Failure is `{ success: false, code, message, details? }`. Branch on `code`, not only on the HTTP status: `PAGE_LOGIN_REQUIRED` (not logged in to PicGo Cloud) is 401 (in the desktop app its message asks the user to sign in to PicGo Cloud in the app instead of running `picgo login`), and so is a missing or wrong server secret, which answers `{ success: false, message: 'Unauthorized' }` without a `code`. Other codes include `PAGE_AUTHORING_DISABLED` (403), `PAGE_NOT_BOUND` / `PAGE_NOT_FOUND` (404), `PAGE_DRAFT_CONFLICT` / `PAGE_PUBLICATION_CONFLICT` / `PAGE_OPERATION_PENDING` (409), `PAGE_REQUEST_FAILED` (502), an upload option error code (400), or `INVALID_ARGUMENTS` (400).
+- **Requests with an `Origin` header are refused with 403 `ORIGIN_NOT_ALLOWED`**, CORS preflights included, so web pages open in a browser cannot save or publish pages through the local server. Call these routes from local tools such as curl or Node.js, which do not send `Origin`. If a server secret is configured, it is required as for `POST /upload`.
+
+```bash
+curl -X POST http://127.0.0.1:36677/page/save \
+  -H 'Content-Type: application/json' \
+  -d '{"path":"/Users/me/notes/post.md"}'
+```
+
 #### Login to [PicGo Cloud](https://cloud.picgo.app)
 
 ```bash

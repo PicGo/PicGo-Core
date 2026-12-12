@@ -159,6 +159,11 @@ export const JA: ILocales = {
   SERVER_AUTH_DISABLED_WARNING: '[PicGo Server] 警告: 認証が無効です。誰でも画像をアップロードできます。',
   SERVER_AUTH_UNAUTHORIZED_REQUEST: '[PicGo Server] ${ip}からの未認証リクエスト',
   SERVER_AUTH_QUERY_SECRET_WARNING: '[PicGo Server] 警告: URLクエリでシークレットを渡すのは安全ではありません。Authorizationヘッダーを使用してください。',
+  SERVER_PAGE_ORIGIN_FORBIDDEN: 'PicGo Server のページ API はブラウザからのリクエスト（Origin ヘッダー付き）を受け付けません。curl や Node.js などのローカルツールから呼び出すか、picgo cloud page コマンドを使用してください。',
+  SERVER_PAGE_INVALID_PATH: 'path は既存の .md、.markdown、.html、.htm ファイルの絶対パスである必要があります',
+  SERVER_PAGE_INVALID_PARAMETER: '無効なパラメーター: ${parameter}',
+  SERVER_PAGE_NEW_PAGE_WITH_ID: 'pageId と newPage は同時に指定できません',
+  SERVER_PAGE_LOGIN_REQUIRED_IN_APP: 'まず PicGo アプリで PicGo Cloud にサインインしてから、もう一度お試しください。',
 
   // url rewrite
   URL_REWRITE_EMPTY_RESULT: 'URLリライト結果が空です。ルール設定を確認してください',

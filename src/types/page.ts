@@ -329,7 +329,8 @@ export interface IPageSaveOptions extends Omit<IPageScanOptions, 'cover'> {
   /**
    * The PicGo desktop app's upload API. When given, each approved file is uploaded with `guiApi.upload([path])`, so it
    * behaves like a normal GUI upload (rename, album, clipboard, notifications); otherwise `ctx.upload([path])` is
-   * used. The GUI uploads with its current uploader, so `uploader`/`configName`/`configId` are ignored with it.
+   * used. A requested `uploader`/`configName`/`configId` is passed as `guiApi.upload([path], option)` (and keys the
+   * upload cache); without one the app uses its current uploader.
    */
   guiApi?: IGuiUploader
 }
