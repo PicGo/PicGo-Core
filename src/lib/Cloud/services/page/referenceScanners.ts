@@ -1,7 +1,9 @@
 import { getCurrentPluginName } from '../../../LifecyclePlugins'
 import type { IPageReferenceScanner, IPageReferenceScannerRegistry } from '../../../../types/page'
-import { BUILT_IN_SCANNER_ID, builtInScanner } from './scannerMerge'
+import { BUILT_IN_HTML_SCANNER_ID, BUILT_IN_SCANNER_ID, builtInHtmlScanner, builtInScanner } from './scannerMerge'
 import type { IPageScannerEntry } from './scannerMerge'
+
+const BUILT_IN_IDS = new Set([BUILT_IN_SCANNER_ID, BUILT_IN_HTML_SCANNER_ID])
 
 /**
  * `ctx.cloud.page.referenceScanners`: the registry of Markdown reference scanners. A scanner registered while a
@@ -14,6 +16,7 @@ class PageReferenceScanners implements IPageReferenceScannerRegistry {
 
   constructor () {
     this.list.set(BUILT_IN_SCANNER_ID, builtInScanner)
+    this.list.set(BUILT_IN_HTML_SCANNER_ID, builtInHtmlScanner)
   }
 
   register (id: string, scanner: IPageReferenceScanner): void {
@@ -26,7 +29,7 @@ class PageReferenceScanners implements IPageReferenceScannerRegistry {
   }
 
   unregister (id: string): void {
-    if (id === BUILT_IN_SCANNER_ID) return
+    if (BUILT_IN_IDS.has(id)) return
     this.list.delete(id)
     for (const [pluginName, ids] of this.pluginIdMap) {
       const rest = ids.filter(item => item !== id)
@@ -37,7 +40,7 @@ class PageReferenceScanners implements IPageReferenceScannerRegistry {
 
   unregisterPlugin (pluginName: string): void {
     for (const id of this.pluginIdMap.get(pluginName) ?? []) {
-      if (id !== BUILT_IN_SCANNER_ID) this.list.delete(id)
+      if (!BUILT_IN_IDS.has(id)) this.list.delete(id)
     }
     this.pluginIdMap.delete(pluginName)
   }

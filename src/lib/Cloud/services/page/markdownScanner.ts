@@ -19,7 +19,15 @@ enum DestinationDelimiter {
   DoubleQuote = 'double-quote',
   SingleQuote = 'single-quote',
   /** HTML attribute without quotes: `src=path` */
-  Unquoted = 'unquoted'
+  Unquoted = 'unquoted',
+  /** One URL of an HTML `srcset` attribute */
+  Srcset = 'srcset',
+  /** CSS `url()` value in a `<style>` element or a stylesheet */
+  CssUrl = 'css-url',
+  /** CSS `url()` value inside a `style="..."` attribute */
+  CssUrlInAttribute = 'css-url-in-attribute',
+  /** Contents of a JavaScript string literal */
+  ScriptString = 'script-string'
 }
 
 interface IMarkdownReference {
@@ -53,7 +61,7 @@ interface IMaskedText {
 /** What every reference scanner gets besides the source. */
 interface IMarkdownAnalysis {
   /** The source with skipped ranges replaced by spaces (line breaks kept), so offsets match the source. */
-  maskedMarkdown: string
+  maskedSource: string
   /** Front matter, code blocks, inline code, HTML comments and a leading BOM, sorted and merged. */
   skippedRanges: ISourceRange[]
   /** 1-based line and column of an offset. */
@@ -547,7 +555,7 @@ const prepareMarkdown = (source: string): { lines: ILine[], blockMasked: string,
     const index = lineIndexAt(lines, offset)
     return { line: index + 1, column: offset - lines[index].start + 1 }
   }
-  return { lines, blockMasked: blocks.text, analysis: { maskedMarkdown: inline.text, skippedRanges: mask.getRanges(), position } }
+  return { lines, blockMasked: blocks.text, analysis: { maskedSource: inline.text, skippedRanges: mask.getRanges(), position } }
 }
 
 /** Text of the first level-1 heading outside code and front matter, or `''`. */
@@ -561,7 +569,7 @@ const analyzeMarkdown = (source: string): IMarkdownAnalysis => prepareMarkdown(s
 
 const scanMarkdown = (source: string): IMarkdownScan => {
   const { lines, blockMasked, analysis } = prepareMarkdown(source)
-  const text = analysis.maskedMarkdown
+  const text = analysis.maskedSource
   const { position } = analysis
   const definitions = collectDefinitions(text, lines)
   const references: IMarkdownReference[] = []
@@ -669,6 +677,14 @@ const encodeDestination = (url: string, delimiter: DestinationDelimiter): string
       return url.replace(/[\r\n']/g, percentEncode).replace(/&/g, '&amp;')
     case DestinationDelimiter.Unquoted:
       return url.replace(/[\s"'=<>`]/g, percentEncode).replace(/&/g, '&amp;')
+    case DestinationDelimiter.Srcset:
+      return url.replace(/[\s,"'<>`]/g, percentEncode).replace(/&/g, '&amp;')
+    case DestinationDelimiter.CssUrl:
+      return url.replace(/[\s"'()\\<>]/g, percentEncode)
+    case DestinationDelimiter.CssUrlInAttribute:
+      return url.replace(/[\s"'()\\<>]/g, percentEncode).replace(/&/g, '&amp;')
+    case DestinationDelimiter.ScriptString:
+      return url.replace(/[\s"'`\\<>]/g, percentEncode)
   }
 }
 
@@ -685,5 +701,5 @@ const rewriteMarkdown = (source: string, replacements: IMarkdownReplacement[]): 
   return result + source.slice(cursor)
 }
 
-export { analyzeMarkdown, DestinationDelimiter, encodeDestination, rewriteMarkdown, scanMarkdown, suggestTitle }
+export { analyzeMarkdown, decodeEntities, DestinationDelimiter, encodeDestination, rewriteMarkdown, scanMarkdown, suggestTitle }
 export type { IMarkdownAnalysis, IMarkdownReference, IMarkdownReplacement, IMarkdownScan, ISourceRange }

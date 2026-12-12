@@ -179,7 +179,7 @@ describe('picgo cloud page', () => {
       scan: () => [{ start: 0, end: 2, raw: 'xx', path: './a.png', syntax: 'bad' }]
     })
     fake.page.referenceScanners.register('bad-rewrite', {
-      scan: (context) => [{ start: 2, end: 6, raw: context.markdown.slice(2, 6), path: './cover.png', syntax: 'word' }],
+      scan: (context) => [{ start: 2, end: 6, raw: context.source.slice(2, 6), path: './cover.png', syntax: 'word' }],
       rewrite: () => { throw new Error('cannot rewrite') }
     })
     await writeFile(markdownPath, '# Post![a](./a.png) ![c](./cover.png)\n')
@@ -194,6 +194,20 @@ describe('picgo cloud page', () => {
     expect(stderr).toEqual(expect.arrayContaining([
       'CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED', 'CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE', 'CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED'
     ]))
+  })
+
+  it('saves an HTML file, printing the inline plan and writing <name>.picgo.html', async () => {
+    const htmlPath = path.join(directory, 'index.html')
+    await writeFile(path.join(directory, 'site.css'), 'body { background: url(a.png) }')
+    await writeFile(htmlPath, '<title>Hello</title><link rel="stylesheet" href="site.css"><img src="cover.png">')
+    await run('save', htmlPath, '--yes')
+    const result = lastJson()
+    expect(result.page).toMatchObject({ sourceType: 'html' })
+    expect(result.uploaded.map((file: { displayPath: string }) => file.displayPath).sort()).toEqual(['./a.png', './cover.png'])
+    expect(stderr).toContain('CLOUD_PAGE_CLI_INLINE_SUMMARY')
+    const copy = await readFile(path.join(directory, 'index.picgo.html'), 'utf8')
+    expect(copy).toMatch(/^<title>Hello<\/title><style>\nbody \{ background: url\(https:\/\/img\.example\.test\/.+a\.png\) \}\n<\/style><img src="https:\/\/img\.example\.test\/.+cover\.png">$/)
+    expect(hub.pathCalls('PUT', '/draft')[0].data).toMatchObject({ title: null, coverUrl: null, html: copy })
   })
 
   it('explains that the account cannot author pages', async () => {

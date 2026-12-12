@@ -113,6 +113,18 @@ const printScan = (ctx: IPicGo, scan: IPageScanResult): void => {
       writeLine(`  [${file.kind}] ${file.displayPath} (${formatSize(file.size)})${cached}`)
     }
   }
+  if (scan.inline) {
+    const { stylesheets, scripts, modules, fonts, dataFiles } = scan.inline
+    if (stylesheets.length + scripts.length + modules.length + fonts.length + dataFiles.length > 0) {
+      writeLine(translate(ctx, 'CLOUD_PAGE_CLI_INLINE_SUMMARY', {
+        stylesheets: String(stylesheets.length),
+        scripts: String(scripts.length),
+        modules: String(modules.length),
+        fonts: String(fonts.length),
+        dataFiles: String(dataFiles.length)
+      }))
+    }
+  }
   const missing = scan.files.filter(file => file.status === PageFileStatus.Missing)
   if (missing.length > 0) {
     writeLine(translate(ctx, 'CLOUD_PAGE_CLI_MISSING_TITLE'))
@@ -135,13 +147,16 @@ const PROGRESS_KEYS: Record<PageUploadStage, ILocalesKey> = {
 const WARNING_KEYS: Record<PageScanWarningCode, ILocalesKey> = {
   [PageScanWarningCode.ScannerFailed]: 'CLOUD_PAGE_CLI_WARNING_SCANNER_FAILED',
   [PageScanWarningCode.InvalidReference]: 'CLOUD_PAGE_CLI_WARNING_INVALID_REFERENCE',
-  [PageScanWarningCode.RewriteFailed]: 'CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED'
+  [PageScanWarningCode.RewriteFailed]: 'CLOUD_PAGE_CLI_WARNING_REWRITE_FAILED',
+  [PageScanWarningCode.DynamicPath]: 'CLOUD_PAGE_CLI_WARNING_DYNAMIC_PATH',
+  [PageScanWarningCode.InlineFailed]: 'CLOUD_PAGE_CLI_WARNING_INLINE_FAILED'
 }
 
 /** Scanner warnings are also in the JSON result; this repeats them for people reading the terminal. */
 const printWarnings = (ctx: IPicGo, warnings: IPageScanWarning[]): void => {
   for (const warning of warnings) {
-    writeLine(translate(ctx, WARNING_KEYS[warning.code], { scanner: warning.scanner, message: warning.message }))
+    const location = warning.file ? `${warning.file}${warning.line ? `:${warning.line}` : ''}` : warning.scanner
+    writeLine(translate(ctx, WARNING_KEYS[warning.code], { scanner: warning.scanner, message: warning.message, location }))
   }
 }
 
@@ -177,11 +192,11 @@ const applyUploaderOptions = (command: Command): Command => {
 }
 
 const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
-  const page = cloud.command('page').description('save, preview and publish Markdown pages on PicGo Cloud')
+  const page = cloud.command('page').description('save, preview and publish Markdown or HTML pages on PicGo Cloud')
 
   applyUploaderOptions(
     page.command('scan')
-      .argument('<markdown>')
+      .argument('<file>')
       .description('list the local files a save would upload, without uploading')
       .option('--cover <file-or-url>', 'cover image: a URL, or a file path relative to the current directory')
       .option('--force-upload', 'report cached files as needing upload')
@@ -202,17 +217,17 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
 
   applyUploaderOptions(
     page.command('save')
-      .argument('<markdown>')
-      .description('upload local media with the current uploader and save the Markdown as a private draft')
-      .option('--title <title>', 'page title; defaults to the first level-1 heading, then the file name')
-      .option('--cover <file-or-url>', 'cover image: a URL, or a file path relative to the current directory')
-      .option('--no-cover', 'remove the page cover')
+      .argument('<file>')
+      .description('upload local media with the current uploader and save the Markdown or HTML file as a private draft')
+      .option('--title <title>', 'page title; Markdown defaults to the first level-1 heading, HTML to <title>')
+      .option('--cover <file-or-url>', 'cover image: a URL, or a file path relative to the current directory (HTML defaults to og:image)')
+      .option('--no-cover', 'remove the page cover (Markdown)')
       .option('-y, --yes', 'upload the listed files without asking')
       .option('--force-upload', 'upload files again even if the upload cache has a URL for them')
       .option('--new-page', 'save as a new page instead of updating the bound one')
       .option('--replace-cloud-draft', 'overwrite a cloud draft that was edited elsewhere')
-      .option('--local-copy', 'write <name>.picgo.md next to the Markdown (default: settings.picgoCloud.pageLocalCopy)')
-      .option('--no-local-copy', 'do not write <name>.picgo.md')
+      .option('--local-copy', 'write <name>.picgo.md or <name>.picgo.html next to the file (default: settings.picgoCloud.pageLocalCopy)')
+      .option('--no-local-copy', 'do not write the local copy')
       .option('--open', 'open the draft preview in the browser after saving')
   ).action(async (input: string, options: ISaveCommandOptions) => {
     await runPageCommand(ctx, async () => {
@@ -252,7 +267,7 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
   })
 
   page.command('status')
-    .argument('<markdown>')
+    .argument('<file>')
     .description('show the page bound to this file, with its preview, draft and public URLs')
     .option('--open', 'open the draft preview in the browser')
     .option('--forget-pending <key>', 'drop the pending publish or withdraw with this key (the server state is kept)')
@@ -268,7 +283,7 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
     })
 
   page.command('publish')
-    .argument('<markdown>')
+    .argument('<file>')
     .description('publish the saved draft of this file')
     .option('-y, --yes', 'publish without asking')
     .option('--ignore-local-changes', 'publish the saved draft even if the Markdown changed after saving')
@@ -302,7 +317,7 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
     })
 
   page.command('withdraw')
-    .argument('<markdown>')
+    .argument('<file>')
     .description('take the published page offline; the draft and its URL are kept')
     .option('-y, --yes', 'withdraw without asking')
     .action(async (input: string, options: { yes?: boolean }) => {
@@ -326,7 +341,7 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
     })
 
   page.command('bind')
-    .argument('<markdown>')
+    .argument('<file>')
     .requiredOption('--page <id>', 'ID of an existing page of the current account')
     .description('connect this file to an existing page without changing the cloud draft')
     .action(async (input: string, options: { page: string }) => {

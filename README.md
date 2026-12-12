@@ -429,6 +429,34 @@ try {
 
 Invalid upload options reject the upload promise before processing inputs. Error codes are `INVALID_UPLOAD_OPTION`, `UNKNOWN_UPLOADER`, `UPLOAD_CONFIG_NOT_FOUND`, and `UPLOAD_CONFIG_AMBIGUOUS`. Temporary `setConfig`/`unsetConfig` calls on a scoped upload context affect that upload only; explicit `saveConfig`/`removeConfig` calls remain persistent. Existing SDK calls without upload options keep their behavior.
 
+#### Publish an HTML file as a PicGo Cloud Page
+
+The same commands accept an `.html`/`.htm` file. PicGo uploads its local media with your current uploader, inlines everything else, and saves one self-contained HTML string as the draft (written next to the original as `<name>.picgo.html`, controlled by the same `settings.picgoCloud.pageLocalCopy` switch).
+
+```bash
+picgo cloud page scan ./site/index.html     # media to upload, files to inline, warnings
+picgo cloud page save ./site/index.html --open
+picgo cloud page publish ./site/index.html
+```
+
+- **Uploaded media.** These are uploaded:
+  - `img src`/`srcset`, `video src`/`poster`, `audio src`, `source src`/`srcset`;
+  - `link rel="icon"`/`apple-touch-icon` `href`, `input type="image"` `src`, `<meta property="og:image">`;
+  - CSS `url()` in `<style>`, `style=""` and inlined stylesheets;
+  - string literals in scripts that name an existing local image, video or audio file.
+- **Inlined files.**
+  - Local `<link rel="stylesheet">` becomes `<style>`. Local `@import` is inlined recursively and `url()` paths are re-based on the page.
+  - Fonts referenced from CSS become `data:` URIs.
+  - Classic `<script src>` is inlined, or loaded from a `data:` URL when it has `defer`/`async`.
+  - Local ES modules (`<script type="module" src>`, static `import`/`export from`, literal `import()`) become `data:` URLs under bare names `picgo-local/<path>` in one `<script type="importmap">`, merged into an existing one.
+  - JSON/text data files named by script literals (for example `fetch("data.json")`) become `data:` URLs.
+- **Path resolution.** Paths starting with `/` are tried against the page directory first. Script literals resolve against the page, then against the script.
+- **Not resolved.** Paths built at runtime (`'img/' + name`, `` `${dir}/a.png` ``, `import(expr)`) cannot be resolved and are reported as `DYNAMIC_PATH` warnings with file and line. Missing local stylesheets and scripts are reported as `INLINE_FAILED`.
+- **Not scanned.** `<template>` and `<noscript>` contents are scanned like the rest of the page. Comments, `<textarea>`, `<title>` and non-JavaScript scripts (for example `application/ld+json`) are not scanned, and neither are `<a href>`, `<object>`, `<embed>`, `<track>` and `<iframe>`.
+- **Title and cover.** Without `--title`/`--cover`, Hub takes them from `<title>` and `og:image`.
+- **Size limit.** The result must stay under 20 MiB of UTF-8 (`PAGE_HTML_TOO_LARGE`).
+- **Source type.** A page keeps its source type. Saving an HTML file into a Markdown page (or the other way round) fails with `PAGE_SOURCE_TYPE_MISMATCH`; use `--new-page`.
+
 #### Cloud Page API
 
 `picgo.cloud.page` exposes the same workflow without printing or prompting, for apps that show their own confirmation UI:
@@ -462,18 +490,18 @@ try {
 
 ##### Support another Markdown syntax
 
-References are found by scanners registered in `ctx.cloud.page.referenceScanners`. The built-in `markdown` scanner is always registered first and cannot be removed. A plugin can add a scanner for another syntax (for example Obsidian embeds) from its `register` function. Registering needs no login or network, and the scanner is removed when the plugin is unregistered. The registry also has `unregister(id)`, `get(id)`, `getList()` and `getIdList()`.
+References are found by scanners registered in `ctx.cloud.page.referenceScanners`. The built-in `markdown` and `html` scanners are always registered first and cannot be removed. A scanner applies to the source types in its `sourceTypes` (`PageSourceType.Markdown` when omitted). A plugin can add a scanner for another syntax (for example Obsidian embeds) from its `register` function. Registering needs no login or network, and the scanner is removed when the plugin is unregistered. The registry also has `unregister(id)`, `get(id)`, `getList()` and `getIdList()`.
 
 ```js
 module.exports = (ctx) => ({
   register () {
     ctx.cloud.page.referenceScanners.register('obsidian-embed', {
-      // Match on `maskedMarkdown`: code, front matter and comments are already blanked out, offsets are unchanged.
-      scan ({ markdown, maskedMarkdown }) {
-        return [...maskedMarkdown.matchAll(/!\[\[([^\]|\n]+)(?:\|(\d+))?\]\]/g)].map((match) => ({
+      // Match on `maskedSource`: code, front matter and comments are already blanked out, offsets are unchanged.
+      scan ({ source, maskedSource }) {
+        return [...maskedSource.matchAll(/!\[\[([^\]|\n]+)(?:\|(\d+))?\]\]/g)].map((match) => ({
           start: match.index,
           end: match.index + match[0].length,
-          raw: markdown.slice(match.index, match.index + match[0].length),
+          raw: source.slice(match.index, match.index + match[0].length),
           path: match[1],
           syntax: 'obsidian-embed',
           data: { width: match[2] }
@@ -494,7 +522,7 @@ Scanners run in registration order. References overlapping code, front matter or
 
 ##### Use the scanner without PicGo: `picgo/page-scanner`
 
-`picgo/page-scanner` contains only the pure parts: the built-in scanner, skipped ranges and masked text, the merge rules and the byte-preserving rewrite. It has no Node.js, file system, network or PicGo context dependencies, so clients that cannot run PicGo (for example an Obsidian mobile plugin) can find references and rewrite them the same way.
+`picgo/page-scanner` contains only the pure parts: the built-in Markdown and HTML scanners, skipped ranges and masked text, the merge rules, the byte-preserving rewrite, and `inlineHtml(html, { htmlPath, readFile, exists?, mediaUrl? })`, which inlines an HTML page through the file reader you pass in. It has no Node.js, file system, network or PicGo context dependencies, so clients that cannot run PicGo (for example an Obsidian mobile plugin) can find references and rewrite them the same way.
 
 ```js
 import { builtInScanner, createScanContext, rewriteMarkdown, rewriteReference, runReferenceScanners } from 'picgo/page-scanner'

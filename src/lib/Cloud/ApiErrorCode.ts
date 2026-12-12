@@ -11,6 +11,7 @@ export enum ApiErrorCode {
   NotFound = 'NOT_FOUND',
   PageCountLimit = 'PAGE_COUNT_LIMIT',
   PageDraftConflict = 'PAGE_DRAFT_CONFLICT',
+  PageHtmlSize = 'PAGE_HTML_SIZE',
   PagePublicationConflict = 'PAGE_PUBLICATION_CONFLICT',
   PagePublishingUnavailable = 'PAGE_PUBLISHING_UNAVAILABLE',
   PlanIneligible = 'PLAN_INELIGIBLE',

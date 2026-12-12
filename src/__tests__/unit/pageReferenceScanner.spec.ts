@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCurrentPluginName } from '../../lib/LifecyclePlugins'
 import { PluginLoader } from '../../lib/PluginLoader'
 import { PageReferenceScanners } from '../../lib/Cloud/services/page/referenceScanners'
-import { BUILT_IN_SCANNER_ID } from '../../lib/Cloud/services/page/scannerMerge'
+import { BUILT_IN_HTML_SCANNER_ID, BUILT_IN_SCANNER_ID } from '../../lib/Cloud/services/page/scannerMerge'
 import { PageAssetKind, PageFileStatus, PageReferenceSyntax, PageScanWarningCode } from '../../types'
 import type { IPageReferenceScanContext, IPageReferenceScanner, IPageScannedReference, IPicGo } from '../../types'
 import { createFakeContext, FakeHub } from './helpers/pageFixtures'
@@ -15,13 +15,13 @@ import type { IFakeContext } from './helpers/pageFixtures'
 const obsidianScanner: IPageReferenceScanner = {
   scan: (context: IPageReferenceScanContext): IPageScannedReference[] => {
     const references: IPageScannedReference[] = []
-    for (const match of context.maskedMarkdown.matchAll(/!\[\[([^\]|\n]+)(?:\|(\d+))?\]\]/g)) {
+    for (const match of context.maskedSource.matchAll(/!\[\[([^\]|\n]+)(?:\|(\d+))?\]\]/g)) {
       const start = match.index ?? 0
       const end = start + match[0].length
       references.push({
         start,
         end,
-        raw: context.markdown.slice(start, end),
+        raw: context.source.slice(start, end),
         path: match[1].trim(),
         syntax: 'obsidian-embed',
         data: { width: match[2] ?? null }
@@ -39,7 +39,7 @@ const obsidianScanner: IPageReferenceScanner = {
 /** Matches on the raw text, so it relies on the merge to drop references inside code. */
 const rawEmbedScanner: IPageReferenceScanner = {
   scan: (context: IPageReferenceScanContext): IPageScannedReference[] => {
-    return Array.from(context.markdown.matchAll(/!\[\[([^\]|\n]+)\]\]/g)).map(match => ({
+    return Array.from(context.source.matchAll(/!\[\[([^\]|\n]+)\]\]/g)).map(match => ({
       start: match.index ?? 0,
       end: (match.index ?? 0) + match[0].length,
       raw: match[0],
@@ -72,9 +72,9 @@ afterEach(async () => {
 describe('PageReferenceScanners', () => {
   it('starts with the built-in scanner, registers in order and refuses duplicates', () => {
     const registry = new PageReferenceScanners()
-    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID])
+    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, BUILT_IN_HTML_SCANNER_ID])
     registry.register('obsidian', obsidianScanner)
-    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, 'obsidian'])
+    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, BUILT_IN_HTML_SCANNER_ID, 'obsidian'])
     expect(registry.get('obsidian')).toBe(obsidianScanner)
     expect(() => registry.register('obsidian', obsidianScanner)).toThrow(TypeError)
     expect(() => registry.register('broken', {} as IPageReferenceScanner)).toThrow(TypeError)
@@ -90,13 +90,13 @@ describe('PageReferenceScanners', () => {
 
     // A plugin name is not a scanner ID.
     registry.unregister('picgo-plugin-obsidian')
-    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, 'obsidian', 'obsidian-raw', 'standalone'])
+    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, BUILT_IN_HTML_SCANNER_ID, 'obsidian', 'obsidian-raw', 'standalone'])
     registry.unregisterPlugin('picgo-plugin-obsidian')
-    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, 'standalone'])
+    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, BUILT_IN_HTML_SCANNER_ID, 'standalone'])
     registry.unregister('standalone')
     registry.unregister(BUILT_IN_SCANNER_ID)
     registry.unregisterPlugin('picgo')
-    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID])
+    expect(registry.getIdList()).toEqual([BUILT_IN_SCANNER_ID, BUILT_IN_HTML_SCANNER_ID])
   })
 
   it('removes a plugin\'s scanners when PluginLoader unregisters the plugin', () => {
@@ -112,11 +112,11 @@ describe('PageReferenceScanners', () => {
     loader.registerPlugin('picgo-plugin-obsidian', (ctx) => ({
       register: () => ctx.cloud.page.referenceScanners.register('obsidian', obsidianScanner)
     }))
-    expect(fake.page.referenceScanners.getIdList()).toEqual([BUILT_IN_SCANNER_ID, 'obsidian'])
+    expect(fake.page.referenceScanners.getIdList()).toEqual([BUILT_IN_SCANNER_ID, BUILT_IN_HTML_SCANNER_ID, 'obsidian'])
     // No login or network was needed to register.
     expect(fake.upload).not.toHaveBeenCalled()
     loader.unregisterPlugin('picgo-plugin-obsidian')
-    expect(fake.page.referenceScanners.getIdList()).toEqual([BUILT_IN_SCANNER_ID])
+    expect(fake.page.referenceScanners.getIdList()).toEqual([BUILT_IN_SCANNER_ID, BUILT_IN_HTML_SCANNER_ID])
   })
 })
 
@@ -171,7 +171,7 @@ describe('reference scanners in the page workflow', () => {
   it('lets the earlier scanner win overlapping references', async () => {
     await writeFile(markdownPath, '![a](./shot.png)\n')
     const greedy: IPageReferenceScanner = {
-      scan: (context) => [{ start: 0, end: 16, raw: context.markdown.slice(0, 16), path: './wide.png', syntax: 'greedy' }],
+      scan: (context) => [{ start: 0, end: 16, raw: context.source.slice(0, 16), path: './wide.png', syntax: 'greedy' }],
       rewrite: () => 'REPLACED'
     }
     fake.page.referenceScanners.register('greedy', greedy)

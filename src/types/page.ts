@@ -6,6 +6,12 @@
  * is saved as the page draft. Callers (CLI, PicGo desktop app) confirm the files to upload themselves.
  */
 
+/** Kind of page source. Fixed when the page is created. `.html`/`.htm` files are HTML; everything else is Markdown. */
+export enum PageSourceType {
+  Markdown = 'markdown',
+  Html = 'html'
+}
+
 /** Media kind of a local file, derived from its extension. Only image, video and audio files are uploaded. */
 export enum PageAssetKind {
   Image = 'image',
@@ -28,7 +34,13 @@ export enum PageReferenceSyntax {
   /** `src` of a raw HTML `<img>`, `<video>`, `<audio>` or `<source>` tag */
   HtmlAttribute = 'html-attribute',
   /** The page cover passed in the save options */
-  Cover = 'cover'
+  Cover = 'cover',
+  /** One URL of an HTML `srcset` */
+  HtmlSrcset = 'html-srcset',
+  /** CSS `url()` in a `<style>`, a `style` attribute or an inlined stylesheet */
+  CssUrl = 'css-url',
+  /** A string literal in a script that names a local file */
+  ScriptLiteral = 'script-literal'
 }
 
 /** Whether a local file found by a scan can be uploaded. */
@@ -87,6 +99,10 @@ export enum PageErrorCode {
   PublicationConflict = 'PAGE_PUBLICATION_CONFLICT',
   /** The local Markdown changed since the last save; save before publishing. */
   LocalChanged = 'PAGE_LOCAL_CHANGED',
+  /** The file's source type (Markdown/HTML) differs from the bound page's; save it as a new page. */
+  SourceTypeMismatch = 'PAGE_SOURCE_TYPE_MISMATCH',
+  /** The self-contained HTML is larger than the HTML page limit. */
+  HtmlTooLarge = 'PAGE_HTML_TOO_LARGE',
   /** A publish or withdraw is still pending; retry it or forget it first. */
   OperationPending = 'PAGE_OPERATION_PENDING',
   /** Another process holds the lock of this Markdown file's binding. */
@@ -114,6 +130,8 @@ export interface IPageReference {
   column: number
   /** Lower-case tag name for `HtmlAttribute` references. */
   tagName?: string
+  /** For HTML pages: the inlined stylesheet or script the reference is in, when it is not the page itself. */
+  file?: string
 }
 
 /** Codes of `IPageScanWarning`. */
@@ -123,7 +141,11 @@ export enum PageScanWarningCode {
   /** A scanner returned a reference with an invalid range or path; it was left out. */
   InvalidReference = 'INVALID_REFERENCE',
   /** A scanner's rewrite hook threw; the reference kept its original text. */
-  RewriteFailed = 'REWRITE_FAILED'
+  RewriteFailed = 'REWRITE_FAILED',
+  /** HTML pages: a path is built at runtime (concatenation, template, computed `import()`) and cannot be resolved. */
+  DynamicPath = 'DYNAMIC_PATH',
+  /** HTML pages: a local stylesheet, script, module, font or data file could not be inlined. */
+  InlineFailed = 'INLINE_FAILED'
 }
 
 /** A problem with a reference scanner. The scan or save continues without the affected references. */
@@ -131,6 +153,10 @@ export interface IPageScanWarning {
   code: PageScanWarningCode
   scanner: string
   message: string
+  /** File the problem is in, when known. */
+  file?: string
+  /** 1-based line in `file`. */
+  line?: number
 }
 
 /** `[start, end)` offsets in the Markdown text. */
@@ -141,24 +167,30 @@ export interface IPageSourceRange {
 
 /** Input of `IPageReferenceScanner.scan`. */
 export interface IPageReferenceScanContext {
-  /** The Markdown text, exactly as read (a leading BOM included). */
-  markdown: string
+  sourceType: PageSourceType
+  /** The page source (Markdown or HTML), exactly as read (a leading BOM included). */
+  source: string
   /**
-   * `markdown` with every skipped range replaced by spaces (line breaks kept), so offsets are the same. Match on this
+   * `source` with every skipped range replaced by spaces (line breaks kept), so offsets are the same. Match on this
    * text to ignore code and comments for free.
    */
-  maskedMarkdown: string
-  /** Front matter, fenced and indented code, inline code, HTML comments and a leading BOM. References inside are dropped. */
+  maskedSource: string
+  /**
+   * References inside are dropped. Markdown: front matter, fenced and indented code, inline code, HTML comments.
+   * HTML: comments, declarations and the contents of `textarea`, `title` and `xmp`. A leading BOM. In HTML, `script`
+   * and `style` contents are blanked in `maskedSource` but not skipped, because the built-in scanner finds string
+   * literals and `url()`s there.
+   */
   skippedRanges: readonly IPageSourceRange[]
-  /** Absolute path of the Markdown file. */
-  markdownPath: string
+  /** Absolute path of the source file. */
+  sourcePath: string
   /** Directory relative paths resolve against. */
   directory: string
 }
 
 /** A reference found by a scanner. */
 export interface IPageScannedReference {
-  /** Range that `rewrite` replaces. `raw` must equal `markdown.slice(start, end)`. */
+  /** Range that `rewrite` replaces. `raw` must equal `source.slice(start, end)`. */
   start: number
   end: number
   raw: string
@@ -178,6 +210,8 @@ export interface IPageScannedReference {
  * from a plugin to support another syntax, e.g. Obsidian embeds.
  */
 export interface IPageReferenceScanner {
+  /** Source types the scanner applies to. Defaults to Markdown only. */
+  sourceTypes?: PageSourceType[]
   scan: (context: IPageReferenceScanContext) => IPageScannedReference[] | Promise<IPageScannedReference[]>
   /**
    * Returns the text that replaces `[reference.start, reference.end)` once the file is uploaded to `url`. It must be
@@ -223,10 +257,30 @@ export interface IPageUploaderInfo {
   configName: string | null
 }
 
+/** A local file an HTML page inlines instead of uploading. */
+export interface IPageInlineFile {
+  path: string
+  displayPath: string
+  size: number
+}
+
+/** What an HTML save inlines into the page. */
+export interface IPageInlinePlan {
+  stylesheets: IPageInlineFile[]
+  scripts: IPageInlineFile[]
+  modules: IPageInlineFile[]
+  fonts: IPageInlineFile[]
+  dataFiles: IPageInlineFile[]
+}
+
 export interface IPageScanResult {
+  /** Path of the source file (Markdown or HTML). */
   markdownPath: string
-  /** Text of the first level-1 heading, or the file name. */
+  sourceType: PageSourceType
+  /** Markdown: first level-1 heading, or the file name. HTML: `<title>` (Hub extracts it when no title is given). */
   suggestedTitle: string
+  /** HTML pages: local stylesheets, scripts, modules, fonts and data files that will be inlined. `null` for Markdown. */
+  inline: IPageInlinePlan | null
   /** Every local file referenced by the Markdown (and the cover), including missing and unsupported ones. */
   files: IPageLocalFile[]
   /** The cover URL when the cover option is a remote URL. */
@@ -295,6 +349,7 @@ export interface IPageSkippedFile extends IPageFileResult {
 
 export interface IPageSummary {
   id: string
+  sourceType: PageSourceType
   title: string
   status: PageStatus
   draftVersion: number

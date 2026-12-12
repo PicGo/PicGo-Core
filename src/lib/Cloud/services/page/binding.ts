@@ -3,6 +3,7 @@ import { mkdir, open, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
 import { PageOperationAction } from '../../../../types/page'
+import type { PageSourceType } from '../../../../types/page'
 import { sha256 } from './uploadCache'
 
 /**
@@ -28,6 +29,8 @@ interface IPageBinding {
   pageId: string
   /** Whether Hub confirmed the page exists. A binding is written before creation so a lost response can be retried. */
   created: boolean
+  /** Source type of the bound page; missing in bindings written before HTML pages, which are Markdown. */
+  sourceType?: PageSourceType
   /** Draft version last saved or bound from this file. */
   draftVersion: number
   /** Digest of the draft this file last sent or accepted. A lost save response then does not look like a conflict. */

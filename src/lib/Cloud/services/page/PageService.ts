@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { open, realpath, stat } from 'node:fs/promises'
+import { open, readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import writeFileAtomic from 'write-file-atomic'
 import type { ILocalesKey } from '../../../../i18n/zh-CN'
@@ -12,6 +12,7 @@ import {
   PageReferenceSyntax,
   PageScanWarningCode,
   PageSkipReason,
+  PageSourceType,
   PageStatus,
   PageUploadStage
 } from '../../../../types/page'
@@ -21,6 +22,8 @@ import type {
   IPageFailedFile,
   IPageFileResult,
   IPageInfo,
+  IPageInlineFile,
+  IPageInlinePlan,
   IPageListQuery,
   IPageListResult,
   IPageLocalFile,
@@ -53,6 +56,9 @@ import type { IBindingWriter, IPageBinding, IPageOperation } from './binding'
 import { createPageError, PageError } from './errors'
 import type { IPageErrorOptions } from './errors'
 import { getAssetKind, isRemoteUrl, resolveLocalFile, toDisplayPath, toLocalTarget } from './localFiles'
+import { analyzeHtml, findHtmlTitle } from './htmlScanner'
+import { HTML_INLINE_ID, inlineHtml, InlineResourceKind } from './htmlInliner'
+import type { IHtmlInlineResult } from './htmlInliner'
 import { analyzeMarkdown, rewriteMarkdown, suggestTitle } from './markdownScanner'
 import type { IMarkdownReplacement } from './markdownScanner'
 import { PageReferenceScanners } from './referenceScanners'
@@ -62,7 +68,8 @@ import { hashFile, PageUploadCache, sha256 } from './uploadCache'
 
 /** Config key of the `<name>.picgo.md` switch. Shared with the PicGo desktop app. */
 const PAGE_LOCAL_COPY_CONFIG_KEY = 'settings.picgoCloud.pageLocalCopy'
-const LOCAL_COPY_SUFFIX = '.picgo.md'
+/** Hub accepts at most min(plan per-file limit, 20 MiB) of UTF-8 HTML. */
+const MAX_HTML_BYTES = 20 * 1024 * 1024
 /** Local allocation guard. Hub enforces the real Markdown limit. */
 const MAX_SOURCE_BYTES = 16 * 1024 * 1024
 const DEFAULT_LIST_LIMIT = 20
@@ -81,8 +88,12 @@ interface IHubProfile {
 }
 
 interface IHubDraft {
-  title: string
+  /** HTML pages may have no title; Hub then extracts it from `<title>`. */
+  title: string | null
+  /** Markdown pages. */
   markdown: string
+  /** HTML pages: lowercase hex SHA-256 of the UTF-8 HTML. */
+  contentHash: string | null
   coverUrl: string | null
 }
 
@@ -108,6 +119,7 @@ interface IUploaderIdentity {
 
 interface ISource {
   markdownPath: string
+  sourceType: PageSourceType
   directory: string
   /** Decoded text, BOM included, so the local copy keeps it. */
   text: string
@@ -122,6 +134,13 @@ interface IScannedSource {
   warnings: IPageScanWarning[]
   identity: IUploaderIdentity
   contentHashes: Map<string, string>
+  /** Markdown bytes, or for HTML the page and every inlined file, at scan time. */
+  sourceHash: string
+  /** HTML pages: the inline plan and, for each media path it reported, the local file it resolved to. */
+  html?: {
+    plan: IHtmlInlineResult
+    fileByPlanPath: Map<string, string>
+  }
 }
 
 const toInteger = (value: unknown, fallback: number): number => {
@@ -146,6 +165,7 @@ const parseSummary = (raw: unknown): IPageSummary => {
   const takenDown = data.takenDown === true
   return {
     id: typeof data.id === 'string' ? data.id : '',
+    sourceType: data.sourceType === PageSourceType.Html ? PageSourceType.Html : PageSourceType.Markdown,
     title: typeof data.title === 'string' ? data.title : '',
     status: getPageStatus({ online, takenDown, lastPublishedDraftVersion }),
     draftVersion,
@@ -164,14 +184,15 @@ const parseDetail = (raw: unknown): IHubPageDetail => {
   const draftData = isRecord(data.draft) ? data.draft : {}
   const summary = parseSummary(raw)
   const draft: IHubDraft = {
-    title: typeof draftData.title === 'string' ? draftData.title : summary.title,
+    title: typeof draftData.title === 'string' ? draftData.title : summary.sourceType === PageSourceType.Html ? null : summary.title,
     markdown: typeof draftData.markdown === 'string' ? draftData.markdown : '',
+    contentHash: toNullableString(draftData.contentHash),
     coverUrl: toNullableString(draftData.coverUrl)
   }
   return {
     page: {
       ...summary,
-      title: summary.title || draft.title,
+      title: summary.title || (draft.title ?? ''),
       previewUrl: toNullableString(data.previewUrl),
       draftUrl: toNullableString(data.draftUrl),
       coverUrl: draft.coverUrl
@@ -191,7 +212,18 @@ const parsePublication = (raw: unknown): IHubPublication => {
   }
 }
 
-const digestDraft = (draft: IHubDraft): string => sha256(JSON.stringify([draft.title, draft.markdown, draft.coverUrl]))
+/**
+ * What this file last sent or accepted, to tell a lost save response from an edit elsewhere. HTML pages use the
+ * content hash only, because Hub may fill a missing title or cover from the HTML.
+ */
+const digestDraft = (sourceType: PageSourceType, draft: IHubDraft): string => {
+  return sourceType === PageSourceType.Html
+    ? sha256(JSON.stringify(['html', draft.contentHash]))
+    : sha256(JSON.stringify([draft.title, draft.markdown, draft.coverUrl]))
+}
+
+/** `.html`/`.htm` files are HTML pages; every other file is Markdown. */
+const getSourceType = (filePath: string): PageSourceType => /\.html?$/i.test(filePath) ? PageSourceType.Html : PageSourceType.Markdown
 
 /** Sorted-key JSON so the uploader identity does not depend on key order in the config file. */
 const stableStringify = (value: unknown): string => {
@@ -210,13 +242,17 @@ const toFileResult = (file: IPageLocalFile): IPageFileResult => ({
   references: file.references
 })
 
-const getLocalCopyPath = (markdownPath: string): string | null => {
-  const base = path.basename(markdownPath)
-  if (base.toLowerCase().endsWith(LOCAL_COPY_SUFFIX)) return null
+/** `<name>.picgo.md` / `<name>.picgo.html` next to the source; `null` when the source already is such a copy. */
+const getLocalCopyPath = (sourcePath: string, sourceType: PageSourceType = getSourceType(sourcePath)): string | null => {
+  const suffix = sourceType === PageSourceType.Html ? '.picgo.html' : '.picgo.md'
+  const base = path.basename(sourcePath)
+  if (base.toLowerCase().endsWith(suffix)) return null
   const extension = path.extname(base)
   const name = extension ? base.slice(0, -extension.length) : base
-  return path.join(path.dirname(markdownPath), name + LOCAL_COPY_SUFFIX)
+  return path.join(path.dirname(sourcePath), name + suffix)
 }
+
+const toPosixPath = (value: string): string => value.replace(/\\/g, '/')
 
 /**
  * The Markdown page workflow behind `ctx.cloud.page`.
@@ -258,8 +294,10 @@ class PageService implements ICloudPageManager {
   async save (markdownPath: string, options: IPageSaveOptions): Promise<IPageSaveResult> {
     const access = await this.requireAccess()
     const sourcePath = await this.resolveMarkdownPath(markdownPath)
+    const sourceType = getSourceType(sourcePath)
     return await this.withBinding(access.userId, sourcePath, async (existing, write) => {
       if (existing?.pending) throw this.error(PageErrorCode.OperationPending, {}, { details: this.toPending(existing.pending) })
+      if (existing?.created && options.newPage !== true) this.requireSourceType(existing.sourceType ?? PageSourceType.Markdown, sourceType)
       const scanned = await this.scanSource(sourcePath, {
         cover: typeof options.cover === 'string' ? options.cover : undefined,
         forceUpload: options.forceUpload,
@@ -271,8 +309,10 @@ class PageService implements ICloudPageManager {
 
       // Create or read the page before uploading so a conflict fails before any upload.
       const binding = !existing || options.newPage ? createPageBinding() : existing
+      binding.sourceType = binding.created ? binding.sourceType : sourceType
       const server = await this.ensurePage(binding, existing, options.newPage === true, write)
-      if (server.page.draftVersion !== binding.draftVersion && digestDraft(server.draft) !== binding.acknowledgedDraft
+      this.requireSourceType(server.page.sourceType, sourceType)
+      if (server.page.draftVersion !== binding.draftVersion && digestDraft(sourceType, server.draft) !== binding.acknowledgedDraft
         && options.replaceCloudDraft !== true) {
         throw this.error(PageErrorCode.DraftConflict, {}, {
           details: { draftVersion: server.page.draftVersion, savedDraftVersion: binding.draftVersion }
@@ -296,32 +336,53 @@ class PageService implements ICloudPageManager {
           }
         }
       }
-      const rewritten = rewriteMarkdown(scanned.source.text, replacements)
+      let rewritten: string
+      if (scanned.html) {
+        const urlByFile = new Map([...outcome.uploaded, ...outcome.cached].map(file => [file.path, file.url]))
+        const { fileByPlanPath, plan } = scanned.html
+        const assembled = await inlineHtml(scanned.source.text, {
+          ...this.htmlHost(),
+          htmlPath: toPosixPath(sourcePath),
+          mediaUrl: (planPath: string) => urlByFile.get(fileByPlanPath.get(planPath) ?? ''),
+          replacements,
+          cache: plan.cache
+        })
+        rewritten = assembled.html
+      } else {
+        rewritten = rewriteMarkdown(scanned.source.text, replacements)
+      }
 
       const localCopy = options.localCopy ?? this.ctx.getConfig<boolean | undefined>(PAGE_LOCAL_COPY_CONFIG_KEY) !== false
-      const localCopyPath = localCopy ? getLocalCopyPath(sourcePath) : null
+      const localCopyPath = localCopy ? getLocalCopyPath(sourcePath, sourceType) : null
       if (localCopyPath) await writeFileAtomic(localCopyPath, rewritten, { encoding: 'utf8' })
 
+      const content = rewritten.replace(/^\uFEFF/, '')
       const coverFile = [...outcome.uploaded, ...outcome.cached].find(file => file.isCover)
-      const coverUrl = options.cover === undefined
-        ? server.draft.coverUrl
-        : options.cover === null ? null : scanned.scan.coverUrl ?? coverFile?.url ?? server.draft.coverUrl
-      const draft: IHubDraft = {
-        title: options.title?.trim() || scanned.scan.suggestedTitle,
-        markdown: rewritten.replace(/^\uFEFF/, ''),
-        coverUrl
+      const givenCover = typeof options.cover === 'string' ? scanned.scan.coverUrl ?? coverFile?.url ?? null : null
+      let draft: IHubDraft
+      let body: Record<string, unknown>
+      if (sourceType === PageSourceType.Html) {
+        const size = new TextEncoder().encode(content).length
+        if (size > MAX_HTML_BYTES) {
+          throw this.error(PageErrorCode.HtmlTooLarge, { limit: String(MAX_HTML_BYTES) }, { details: { size, limitBytes: MAX_HTML_BYTES } })
+        }
+        // Without a title or cover, Hub takes them from <title> and og:image.
+        draft = { title: options.title?.trim() || null, markdown: '', contentHash: sha256(content), coverUrl: givenCover }
+        body = { draftVersion: server.page.draftVersion, title: draft.title, html: content, coverUrl: draft.coverUrl }
+      } else {
+        const coverUrl = options.cover === undefined
+          ? server.draft.coverUrl
+          : options.cover === null ? null : givenCover ?? server.draft.coverUrl
+        draft = { title: options.title?.trim() || scanned.scan.suggestedTitle, markdown: content, contentHash: null, coverUrl }
+        body = { draftVersion: server.page.draftVersion, title: draft.title, markdown: draft.markdown, coverUrl: draft.coverUrl }
       }
-      binding.acknowledgedDraft = digestDraft(draft)
+      binding.acknowledgedDraft = digestDraft(sourceType, draft)
       await write(binding)
-      const saved = parseDetail(await this.api('PUT', `/${binding.pageId}/draft`, {
-        draftVersion: server.page.draftVersion,
-        title: draft.title,
-        markdown: draft.markdown,
-        coverUrl: draft.coverUrl
-      }))
+      const saved = parseDetail(await this.api('PUT', `/${binding.pageId}/draft`, body))
       binding.draftVersion = saved.page.draftVersion
-      binding.acknowledgedDraft = digestDraft(saved.draft)
-      binding.sourceHash = scanned.source.hash
+      binding.acknowledgedDraft = digestDraft(sourceType, saved.draft)
+      binding.sourceHash = scanned.sourceHash
+      binding.sourceType = sourceType
       await write(binding)
 
       return {
@@ -365,13 +426,15 @@ class PageService implements ICloudPageManager {
     return await this.withBinding(access.userId, sourcePath, async (state, write) => {
       if (state?.pending) throw this.error(PageErrorCode.OperationPending, {}, { details: this.toPending(state.pending) })
       const current = parseDetail(await this.api('GET', `/${pageId.toLowerCase()}`))
+      this.requireSourceType(current.page.sourceType, getSourceType(sourcePath))
       const base = state?.pageId === current.page.id ? state : createPageBinding()
       const binding: IPageBinding = {
         ...base,
         pageId: current.page.id,
         created: true,
+        sourceType: current.page.sourceType,
         draftVersion: current.page.draftVersion,
-        acknowledgedDraft: digestDraft(current.draft)
+        acknowledgedDraft: digestDraft(current.page.sourceType, current.draft)
       }
       // The local file was not saved into this draft, so local changes are unknown.
       delete binding.sourceHash
@@ -466,12 +529,14 @@ class PageService implements ICloudPageManager {
   private async scanSource (markdownPath: string, options: IPageScanOptions, cloudUserId?: string): Promise<IScannedSource> {
     const source = await this.readSource(markdownPath)
     const identity = await this.resolveUploaderIdentity(options, cloudUserId)
-    const analysis = analyzeMarkdown(source.text)
+    const isHtml = source.sourceType === PageSourceType.Html
+    const analysis = isHtml ? analyzeHtml(source.text) : analyzeMarkdown(source.text)
     const { references, warnings } = await runReferenceScanners(this.referenceScanners.getEntries(), {
-      markdown: source.text,
-      maskedMarkdown: analysis.maskedMarkdown,
+      sourceType: source.sourceType,
+      source: source.text,
+      maskedSource: analysis.maskedSource,
       skippedRanges: analysis.skippedRanges,
-      markdownPath: source.markdownPath,
+      sourcePath: source.markdownPath,
       directory: source.directory
     })
     const files = new Map<string, IPageLocalFile>()
@@ -523,6 +588,40 @@ class PageService implements ICloudPageManager {
       }, false, merged)
     }
 
+    let html: IScannedSource['html']
+    let inline: IPageInlinePlan | null = null
+    if (isHtml) {
+      const plan = await inlineHtml(source.text, { ...this.htmlHost(), htmlPath: toPosixPath(source.markdownPath) })
+      const fileByPlanPath = new Map<string, string>()
+      for (const media of plan.media) {
+        const file = await addFile(media.path, {
+          scanner: HTML_INLINE_ID,
+          syntax: media.syntax,
+          rawPath: media.rawPath,
+          line: media.line,
+          column: media.column,
+          file: toDisplayPath(path.resolve(media.file), source.directory)
+        }, false)
+        if (file) fileByPlanPath.set(media.path, file.path)
+      }
+      warnings.push(...plan.warnings.map(warning => ({
+        ...warning,
+        ...(warning.file ? { file: toDisplayPath(path.resolve(warning.file), source.directory) } : {})
+      })))
+      const group = (kind: InlineResourceKind): IPageInlineFile[] => plan.resources.filter(item => item.kind === kind).map(item => {
+        const filePath = path.resolve(item.path)
+        return { path: filePath, displayPath: toDisplayPath(filePath, source.directory), size: item.size }
+      })
+      inline = {
+        stylesheets: group(InlineResourceKind.Stylesheet),
+        scripts: group(InlineResourceKind.Script),
+        modules: group(InlineResourceKind.Module),
+        fonts: group(InlineResourceKind.Font),
+        dataFiles: group(InlineResourceKind.Data)
+      }
+      html = { plan, fileByPlanPath }
+    }
+
     let coverUrl: string | null = null
     if (options.cover !== undefined && options.cover.trim() !== '') {
       if (isRemoteUrl(options.cover)) {
@@ -551,9 +650,14 @@ class PageService implements ICloudPageManager {
 
     return {
       source,
+      sourceHash: this.computeSourceHash(source, html?.plan),
+      ...(html ? { html } : {}),
       scan: {
         markdownPath: source.markdownPath,
-        suggestedTitle: suggestTitle(source.text) || path.basename(source.markdownPath, path.extname(source.markdownPath)),
+        sourceType: source.sourceType,
+        suggestedTitle: (isHtml ? findHtmlTitle(source.text) : suggestTitle(source.text))
+          || path.basename(source.markdownPath, path.extname(source.markdownPath)),
+        inline,
         files: Array.from(files.values()),
         coverUrl,
         uploader: identity.info,
@@ -732,7 +836,7 @@ class PageService implements ICloudPageManager {
     } catch (error) {
       throw this.error(PageErrorCode.SourceUnreadable, { path: markdownPath }, { cause: error })
     }
-    return { markdownPath: resolved, directory: path.dirname(resolved), text, hash: sha256(bytes) }
+    return { markdownPath: resolved, sourceType: getSourceType(resolved), directory: path.dirname(resolved), text, hash: sha256(bytes) }
   }
 
   private async resolveMarkdownPath (markdownPath: string): Promise<string> {
@@ -743,9 +847,33 @@ class PageService implements ICloudPageManager {
   private async hasLocalChanges (sourcePath: string, binding: IPageBinding): Promise<boolean | null> {
     if (!binding.sourceHash) return null
     try {
-      return (await this.readSource(sourcePath)).hash !== binding.sourceHash
+      const source = await this.readSource(sourcePath)
+      const plan = source.sourceType === PageSourceType.Html
+        ? await inlineHtml(source.text, { ...this.htmlHost(), htmlPath: toPosixPath(source.markdownPath) })
+        : undefined
+      return this.computeSourceHash(source, plan) !== binding.sourceHash
     } catch {
       return true
+    }
+  }
+
+  /** Markdown: the file hash. HTML: the page and every inlined stylesheet, script, module, font and data file. */
+  private computeSourceHash (source: ISource, plan?: IHtmlInlineResult): string {
+    if (!plan) return source.hash
+    const files = plan.resources.map(item => [item.path, sha256(Buffer.from(plan.cache.get(item.path) ?? new Uint8Array()))])
+    return sha256(JSON.stringify([source.hash, files.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)]))
+  }
+
+  private htmlHost (): { readFile: (filePath: string) => Promise<Uint8Array>, exists: (filePath: string) => Promise<boolean> } {
+    return {
+      readFile: async (filePath: string) => await readFile(filePath),
+      exists: async (filePath: string) => (await stat(filePath).catch(() => null))?.isFile() === true
+    }
+  }
+
+  private requireSourceType (pageType: PageSourceType, fileType: PageSourceType): void {
+    if (pageType !== fileType) {
+      throw this.error(PageErrorCode.SourceTypeMismatch, { pageType, fileType }, { details: { pageSourceType: pageType, fileSourceType: fileType } })
     }
   }
 
@@ -800,7 +928,9 @@ class PageService implements ICloudPageManager {
     await write(binding)
     let created: IHubPageDetail
     try {
-      created = parseDetail(await this.api('POST', '', { id: binding.pageId }))
+      // Hub defaults to Markdown; only HTML pages send the type.
+      const body = binding.sourceType === PageSourceType.Html ? { id: binding.pageId, sourceType: PageSourceType.Html } : { id: binding.pageId }
+      created = parseDetail(await this.api('POST', '', body))
     } catch (error) {
       // Keep the old binding when a new page is refused, so the file stays connected to its page.
       if (previous && newPage && error instanceof PageError && error.code === PageErrorCode.CountLimit) await write(previous)
@@ -889,6 +1019,10 @@ class PageService implements ICloudPageManager {
       return this.error(PageErrorCode.PublicationConflict, {}, options)
     }
     if (status === 409 && apiCode === ApiErrorCode.PageCountLimit) return this.error(PageErrorCode.CountLimit, {}, options)
+    if (status === 413 && apiCode === ApiErrorCode.PageHtmlSize) {
+      const limit = isRecord(details) && typeof details.limitBytes === 'number' ? details.limitBytes : MAX_HTML_BYTES
+      return this.error(PageErrorCode.HtmlTooLarge, { limit: String(limit) }, options)
+    }
     if (status === 413) return this.error(PageErrorCode.SourceTooLarge, { path: '' }, options)
     if (status === 503 && apiCode === ApiErrorCode.PagePublishingUnavailable) {
       return this.error(PageErrorCode.PublishingUnavailable, {}, options)
@@ -901,4 +1035,4 @@ class PageService implements ICloudPageManager {
   }
 }
 
-export { getLocalCopyPath, PAGE_LOCAL_COPY_CONFIG_KEY, PageService }
+export { getLocalCopyPath, getSourceType, PAGE_LOCAL_COPY_CONFIG_KEY, PageService }

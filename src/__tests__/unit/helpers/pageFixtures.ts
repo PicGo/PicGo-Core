@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { vi } from 'vitest'
@@ -14,6 +15,8 @@ interface IFakeRequest {
 
 interface IFakePage {
   id: string
+  sourceType: 'markdown' | 'html'
+  html: string
   draftVersion: number
   publicationVersion: number
   lastPublishedDraftVersion: number | null
@@ -59,7 +62,7 @@ class FakeHub {
       if (!this.pages.has(pageId)) {
         if (this.pages.size >= this.pageLimit) throw hubError(409, 'PAGE_COUNT_LIMIT')
         this.pages.set(pageId, {
-          id: pageId, draftVersion: 0, publicationVersion: 0, lastPublishedDraftVersion: null, online: false,
+          id: pageId, sourceType: input.data?.sourceType === 'html' ? 'html' : 'markdown', html: '', draftVersion: 0, publicationVersion: 0, lastPublishedDraftVersion: null, online: false,
           draft: { title: '', markdown: '', coverUrl: null }
         })
       }
@@ -75,6 +78,13 @@ class FakeHub {
     if (action === 'draft' && input.method === 'PUT') {
       const data = input.data ?? {}
       if (data.draftVersion !== page.draftVersion) throw hubError(409, 'PAGE_DRAFT_CONFLICT', 'Draft was changed')
+      if ((page.sourceType === 'html') !== ('html' in data)) throw hubError(400, 'INVALID_REQUEST', 'Invalid page request')
+      if (page.sourceType === 'html') {
+        page.html = String(data.html)
+        page.draft = { title: (data.title as string | null) ?? '', markdown: '', coverUrl: (data.coverUrl as string | null) }
+        page.draftVersion++
+        return { success: true, data: this.detail(id) }
+      }
       page.draft = { title: String(data.title), markdown: String(data.markdown), coverUrl: (data.coverUrl as string | null) }
       page.draftVersion++
       return { success: true, data: this.detail(id) }
@@ -120,6 +130,7 @@ class FakeHub {
     if (!page) throw new Error('missing page')
     return {
       id,
+      sourceType: page.sourceType,
       title: page.draft.title,
       draftVersion: page.draftVersion,
       publicationVersion: page.publicationVersion,
@@ -134,9 +145,17 @@ class FakeHub {
   private detail (id: string): Record<string, unknown> {
     const page = this.pages.get(id)
     if (!page) throw new Error('missing page')
+    const draft = page.sourceType === 'html'
+      ? {
+          title: page.draft.title || null,
+          coverUrl: page.draft.coverUrl,
+          contentHash: createHash('sha256').update(page.html, 'utf8').digest('hex'),
+          size: Buffer.byteLength(page.html)
+        }
+      : { ...page.draft }
     return {
       ...this.summary(id),
-      draft: { ...page.draft },
+      draft,
       draftUrl: `https://app.example.test/pages/${id}`,
       previewUrl: `https://app.example.test/pages/${id}/preview`
     }

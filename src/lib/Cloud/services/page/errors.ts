@@ -15,6 +15,8 @@ const ERROR_MESSAGE_KEYS: Record<PageErrorCode, ILocalesKey> = {
   [PageErrorCode.DraftConflict]: 'CLOUD_PAGE_ERROR_DRAFT_CONFLICT',
   [PageErrorCode.PublicationConflict]: 'CLOUD_PAGE_ERROR_PUBLICATION_CONFLICT',
   [PageErrorCode.LocalChanged]: 'CLOUD_PAGE_ERROR_LOCAL_CHANGED',
+  [PageErrorCode.SourceTypeMismatch]: 'CLOUD_PAGE_ERROR_SOURCE_TYPE_MISMATCH',
+  [PageErrorCode.HtmlTooLarge]: 'CLOUD_PAGE_ERROR_HTML_TOO_LARGE',
   [PageErrorCode.OperationPending]: 'CLOUD_PAGE_ERROR_OPERATION_PENDING',
   [PageErrorCode.Locked]: 'CLOUD_PAGE_ERROR_LOCKED',
   [PageErrorCode.CountLimit]: 'CLOUD_PAGE_ERROR_COUNT_LIMIT',

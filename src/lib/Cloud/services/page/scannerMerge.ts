@@ -1,10 +1,11 @@
-import { PageAssetKind, PageScanWarningCode } from '../../../../types/page'
+import { PageAssetKind, PageScanWarningCode, PageSourceType } from '../../../../types/page'
 import type {
   IPageReferenceScanContext,
   IPageReferenceScanner,
   IPageScannedReference,
   IPageScanWarning
 } from '../../../../types/page'
+import { analyzeHtml, scanHtml } from './htmlScanner'
 import { analyzeMarkdown, DestinationDelimiter, encodeDestination, scanMarkdown } from './markdownScanner'
 
 /*
@@ -13,6 +14,8 @@ import { analyzeMarkdown, DestinationDelimiter, encodeDestination, scanMarkdown 
 
 /** ID of the built-in Markdown scanner. */
 const BUILT_IN_SCANNER_ID = 'markdown'
+/** ID of the built-in HTML scanner. */
+const BUILT_IN_HTML_SCANNER_ID = 'html'
 
 const DELIMITERS = new Set<string>(Object.values(DestinationDelimiter))
 
@@ -23,8 +26,9 @@ const isDelimiter = (value: unknown): value is DestinationDelimiter => typeof va
  * It is registered like any other scanner so every reference goes through the same merge and rewrite.
  */
 const builtInScanner: IPageReferenceScanner = {
+  sourceTypes: [PageSourceType.Markdown],
   scan: (context: IPageReferenceScanContext): IPageScannedReference[] => {
-    return scanMarkdown(context.markdown).references.map(reference => ({
+    return scanMarkdown(context.source).references.map(reference => ({
       start: reference.start,
       end: reference.end,
       raw: reference.raw,
@@ -39,6 +43,35 @@ const builtInScanner: IPageReferenceScanner = {
   rewrite: (reference: IPageScannedReference, url: string): string => {
     return isDelimiter(reference.data) ? encodeDestination(url, reference.data) : url
   }
+}
+
+/**
+ * The built-in HTML scanner: `img src/srcset`, `video src/poster`, `audio src`, `source src/srcset`, icon `link href`,
+ * `input type=image src`, `og:image` meta, CSS `url()` in `<style>` and `style` attributes, and media paths in string
+ * literals of inline scripts. Stylesheets, scripts and fonts are inlined separately (`inlineHtml`).
+ */
+const builtInHtmlScanner: IPageReferenceScanner = {
+  sourceTypes: [PageSourceType.Html],
+  scan: (context: IPageReferenceScanContext): IPageScannedReference[] => {
+    return scanHtml(context.source).map(reference => ({
+      start: reference.start,
+      end: reference.end,
+      raw: reference.raw,
+      path: reference.value,
+      syntax: reference.syntax,
+      tagName: reference.tagName,
+      ...(reference.kinds ? { kinds: reference.kinds } : {}),
+      data: reference.delimiter
+    }))
+  },
+  rewrite: (reference: IPageScannedReference, url: string): string => {
+    return isDelimiter(reference.data) ? encodeDestination(url, reference.data) : url
+  }
+}
+
+/** Source types a scanner applies to; Markdown when it does not say. */
+const getScannerSourceTypes = (scanner: IPageReferenceScanner): PageSourceType[] => {
+  return Array.isArray(scanner.sourceTypes) && scanner.sourceTypes.length > 0 ? scanner.sourceTypes : [PageSourceType.Markdown]
 }
 
 interface IMergedReference {
@@ -78,9 +111,10 @@ const runReferenceScanners = async (
 ): Promise<IMergedScan> => {
   const accepted: IMergedReference[] = []
   const warnings: IPageScanWarning[] = []
-  const { markdown, skippedRanges } = context
+  const { source, skippedRanges } = context
 
   for (const { id: scannerId, scanner } of scanners) {
+    if (!getScannerSourceTypes(scanner).includes(context.sourceType)) continue
     let found: IPageScannedReference[]
     try {
       const result = await scanner.scan(context)
@@ -93,8 +127,8 @@ const runReferenceScanners = async (
     for (const reference of ordered) {
       const valid = typeof reference === 'object' && reference !== null
         && Number.isInteger(reference.start) && Number.isInteger(reference.end)
-        && reference.start >= 0 && reference.start < reference.end && reference.end <= markdown.length
-        && reference.raw === markdown.slice(reference.start, reference.end)
+        && reference.start >= 0 && reference.start < reference.end && reference.end <= source.length
+        && reference.raw === source.slice(reference.start, reference.end)
         && typeof reference.path === 'string' && reference.path.trim() !== '' && typeof reference.syntax === 'string'
       if (!valid) {
         warnings.push({
@@ -120,10 +154,23 @@ const rewriteReference = (merged: IMergedReference, url: string): string => {
 }
 
 /** Builds the scanner context for Markdown text, computing the skipped ranges and masked text. */
-const createScanContext = (markdown: string, location: { markdownPath?: string, directory?: string } = {}): IPageReferenceScanContext => {
-  const { maskedMarkdown, skippedRanges } = analyzeMarkdown(markdown)
-  return { markdown, maskedMarkdown, skippedRanges, markdownPath: location.markdownPath ?? '', directory: location.directory ?? '' }
+const createScanContext = (
+  source: string,
+  options: { sourceType?: PageSourceType, sourcePath?: string, directory?: string } = {}
+): IPageReferenceScanContext => {
+  const sourceType = options.sourceType ?? PageSourceType.Markdown
+  const { maskedSource, skippedRanges } = sourceType === PageSourceType.Html ? analyzeHtml(source) : analyzeMarkdown(source)
+  return { sourceType, source, maskedSource, skippedRanges, sourcePath: options.sourcePath ?? '', directory: options.directory ?? '' }
 }
 
-export { BUILT_IN_SCANNER_ID, builtInScanner, createScanContext, rewriteReference, runReferenceScanners }
+export {
+  BUILT_IN_HTML_SCANNER_ID,
+  BUILT_IN_SCANNER_ID,
+  builtInHtmlScanner,
+  builtInScanner,
+  createScanContext,
+  getScannerSourceTypes,
+  rewriteReference,
+  runReferenceScanners
+}
 export type { IMergedReference, IMergedScan, IPageScannerEntry }

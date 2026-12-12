@@ -7,7 +7,8 @@ const SRC = path.join(__dirname, '..', '..')
 
 /** Runtime imports of a source file (type-only imports and exports are erased and skipped). */
 const runtimeImports = (file: string): string[] => {
-  const code = readFileSync(file, 'utf8')
+  // Comments mention `import('x')` in prose; drop them first.
+  const code = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
   const specifiers: string[] = []
   for (const match of code.matchAll(/^\s*(import|export)\s+(type\s+)?[^'"]*?from\s+['"]([^'"]+)['"]/gm)) {
     if (!match[2]) specifiers.push(match[3])
@@ -38,7 +39,12 @@ describe('picgo/page-scanner', () => {
     visit(path.join(SRC, 'page-scanner.ts'))
     expect(external).toEqual([])
     expect([...seen].map(file => path.relative(SRC, file)).sort()).toEqual([
+      'lib/Cloud/services/page/cssScanner.ts',
+      'lib/Cloud/services/page/htmlInliner.ts',
+      'lib/Cloud/services/page/htmlScanner.ts',
+      'lib/Cloud/services/page/jsScanner.ts',
       'lib/Cloud/services/page/markdownScanner.ts',
+      'lib/Cloud/services/page/purePath.ts',
       'lib/Cloud/services/page/scannerMerge.ts',
       'page-scanner.ts',
       'types/page.ts'
@@ -51,7 +57,7 @@ describe('picgo/page-scanner', () => {
   it('scans, merges and rewrites with the same rules as ctx.cloud.page', async () => {
     const markdown = '# Note\n\n![a](./a%20b.png) ![[embed.png]] `![c](c.png)`\n'
     const embed: pageScanner.IPageReferenceScanner = {
-      scan: context => Array.from(context.maskedMarkdown.matchAll(/!\[\[([^\]]+)\]\]/g)).map(match => ({
+      scan: context => Array.from(context.maskedSource.matchAll(/!\[\[([^\]]+)\]\]/g)).map(match => ({
         start: match.index ?? 0,
         end: (match.index ?? 0) + match[0].length,
         raw: match[0],
@@ -60,7 +66,7 @@ describe('picgo/page-scanner', () => {
       })),
       rewrite: (_reference, url) => `![](${url})`
     }
-    const context = pageScanner.createScanContext(markdown, { markdownPath: '/notes/note.md', directory: '/notes' })
+    const context = pageScanner.createScanContext(markdown, { sourcePath: "/notes/note.md", directory: '/notes' })
     expect(context.skippedRanges).toHaveLength(1)
     const { references, warnings } = await pageScanner.runReferenceScanners([
       { id: pageScanner.BUILT_IN_SCANNER_ID, scanner: pageScanner.builtInScanner },
