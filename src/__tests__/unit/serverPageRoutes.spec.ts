@@ -58,7 +58,7 @@ const pageInfo: IPageInfo = {
 }
 
 type PageMocks = {
-  [K in 'save' | 'getStatus' | 'bind' | 'publishPage' | 'withdrawPage' | 'list']: ReturnType<typeof vi.fn>
+  [K in 'scan' | 'save' | 'getStatus' | 'bind' | 'publishPage' | 'withdrawPage' | 'list']: ReturnType<typeof vi.fn>
 }
 
 interface ITestContext {
@@ -127,6 +127,7 @@ const setup = async (config: Record<string, unknown> = {}): Promise<ITestContext
   // Like PageService: approves the scan, then uploads every approved file with one `guiApi.upload` / `ctx.upload` call each.
   const upload = vi.fn(async (input?: string[]) => (input ?? []).map(item => ({ origin: item, imgUrl: `https://core.example/${path.basename(item)}` })))
   const page: PageMocks = {
+    scan: vi.fn(async (filePath: string): Promise<IPageScanResult> => createScan(filePath, imagePaths, path.join(dir, 'missing.png'))),
     save: vi.fn(async (filePath: string, options: IPageSaveOptions): Promise<IPageSaveResult> => {
       const scan = createScan(filePath, imagePaths, path.join(dir, 'missing.png'))
       const approved = typeof options.approvedFiles === 'function' ? await options.approvedFiles(scan) : options.approvedFiles
@@ -194,6 +195,50 @@ describe('ServerManager page routes', () => {
     dir = undefined
     vi.restoreAllMocks()
     process.env.PICGO_SERVER_SECRET = originalEnvSecret
+  })
+
+  it('scans without uploading, binding or saving, with the CLI scan options', async () => {
+    const test = await setup()
+    const baseUrl = await start(test)
+
+    const res = await postJson(`${baseUrl}/page/scan`, {
+      path: test.markdownPath, pageId: PAGE_ID, cover: './a.png', forceUpload: true, uploader: 'github', configName: 'Work', title: 'ignored'
+    })
+    expect(res.status).toBe(200)
+    const body = await toJson(res)
+    expect(body.success).toBe(true)
+    expect(body.result.files.map((file: { status: string }) => file.status)).toEqual(['ready', 'ready', 'missing'])
+    expect(test.page.scan).toHaveBeenCalledWith(test.markdownPath, {
+      cover: './a.png', forceUpload: true, uploader: 'github', configName: 'Work', configId: undefined
+    })
+
+    expect((await postJson(`${baseUrl}/page/scan`, { path: test.markdownPath, cover: null })).status).toBe(200)
+    expect(test.page.scan).toHaveBeenLastCalledWith(test.markdownPath, {
+      cover: undefined, forceUpload: undefined, uploader: undefined, configName: undefined, configId: undefined
+    })
+
+    expect(test.page.save).not.toHaveBeenCalled()
+    expect(test.page.bind).not.toHaveBeenCalled()
+    expect(test.page.getStatus).not.toHaveBeenCalled()
+    expect(test.upload).not.toHaveBeenCalled()
+
+    for (const bad of [{ path: 'post.md' }, { path: path.join(test.dir, 'missing.md') }, { path: test.markdownPath, pageId: PAGE_ID, newPage: true }]) {
+      const invalid = await postJson(`${baseUrl}/page/scan`, bad)
+      expect(invalid.status).toBe(400)
+      expect((await toJson(invalid)).code).toBe('INVALID_ARGUMENTS')
+    }
+    expect(test.page.scan).toHaveBeenCalledTimes(2)
+  })
+
+  it('scans with the desktop app uploader when an adapter is installed', async () => {
+    const test = await setup()
+    const uploadPaths = vi.fn(async () => [])
+    const baseUrl = await start(test, { uploadClipboard: async () => [], uploadPaths })
+
+    const res = await postJson(`${baseUrl}/page/scan`, { path: test.markdownPath, uploader: 'github', configId: 'abc' })
+    expect(res.status).toBe(200)
+    expect(test.page.scan).toHaveBeenCalledWith(test.markdownPath, { cover: undefined, forceUpload: undefined })
+    expect(uploadPaths).not.toHaveBeenCalled()
   })
 
   it('saves a draft with the CLI options and uploads media through ctx.upload without an adapter', async () => {
@@ -453,7 +498,7 @@ describe('ServerManager page routes', () => {
     expect(simple.status).toBe(403)
     expect((await fetch(`${baseUrl}/page/list`, { headers: { Origin: 'null' } })).status).toBe(403)
 
-    for (const route of ['/page/save', '/page/publish', '/page/withdraw', '/page/list', '/page/status']) {
+    for (const route of ['/page/scan', '/page/save', '/page/publish', '/page/withdraw', '/page/list', '/page/status']) {
       const preflight = await fetch(`${baseUrl}${route}`, {
         method: 'OPTIONS',
         headers: { ...origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' }
@@ -463,6 +508,8 @@ describe('ServerManager page routes', () => {
       expect(preflight.headers.get('access-control-allow-methods')).toBeNull()
     }
 
+    expect((await postJson(`${baseUrl}/page/scan`, { path: test.markdownPath }, origin)).status).toBe(403)
+    expect(test.page.scan).not.toHaveBeenCalled()
     expect(test.page.save).not.toHaveBeenCalled()
     expect(test.page.publishPage).not.toHaveBeenCalled()
     expect(test.page.list).not.toHaveBeenCalled()
@@ -487,6 +534,8 @@ describe('ServerManager page routes', () => {
     expect(noToken.status).toBe(401)
     expect((await fetch(`${baseUrl}/page/list`)).status).toBe(401)
     expect((await fetch(`${baseUrl}/page/list`, { headers: { Authorization: 'Bearer wrong' } })).status).toBe(401)
+    expect((await postJson(`${baseUrl}/page/scan`, { path: test.markdownPath })).status).toBe(401)
+    expect(test.page.scan).not.toHaveBeenCalled()
     expect(test.page.save).not.toHaveBeenCalled()
     expect(test.page.list).not.toHaveBeenCalled()
 

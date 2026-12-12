@@ -12,7 +12,7 @@ import { BuiltinRoutePath } from '../Routes/routePath'
 import { UploadOptionError } from '../UploadOption'
 
 /**
- * PicGo Cloud Page routes of the local server: the HTTP form of `picgo cloud page save|publish|withdraw|list|status`.
+ * PicGo Cloud Page routes of the local server: the HTTP form of `picgo cloud page scan|save|publish|withdraw|list|status`.
  *
  * Success: `{ success: true, result }`, where `result` is what the CLI prints as JSON. Failure:
  * `{ success: false, code, message, details? }`, where `code` is a `PageErrorCode`, an `UploadOptionErrorCode` or a
@@ -39,7 +39,7 @@ type GetUploadAdapter = () => IServerUploadAdapter | undefined
 
 type Translate = (key: ILocalesKey, args?: IStringKeyMap<string>) => string
 
-/** Extensions `POST /page/save` and `GET /page/status` accept. `.html`/`.htm` are HTML pages, the rest Markdown. */
+/** Extensions `POST /page/scan`, `POST /page/save` and `GET /page/status` accept. `.html`/`.htm` are HTML pages, the rest Markdown. */
 const PAGE_SOURCE_EXTENSIONS: readonly string[] = ['.md', '.markdown', '.html', '.htm']
 
 const PAGE_ERROR_STATUS: Record<PageErrorCode, ContentfulStatusCode> = {
@@ -195,13 +195,37 @@ const registerPageRoutes = (app: Hono<any, any, any>, ctx: IPicGo, getUploadAdap
     }
   }
 
-  // Scans the file, uploads its local media and saves the draft. Never publishes.
-  app.post(BuiltinRoutePath.PAGE_SAVE, async (c) => await respond(c, async () => {
-    const body = await readJsonBody(c, t)
+  /** `path`, `pageId` and `newPage`, shared by scan and save so a client can send the same body to both. */
+  const readPageTarget = async (body: Record<string, unknown>): Promise<{ sourcePath: string, pageId?: string, newPage?: boolean }> => {
     const sourcePath = await requireSourcePath(body.path, t)
     const pageId = optionalString(body, 'pageId', t)
     const newPage = optionalBoolean(body, 'newPage', t)
     if (pageId !== undefined && newPage === true) throw new PageRouteArgumentError(t('SERVER_PAGE_NEW_PAGE_WITH_ID'))
+    return { sourcePath, pageId, newPage }
+  }
+
+  // Read-only: reports what a save with the same body would upload. Never uploads, binds or saves.
+  app.post(BuiltinRoutePath.PAGE_SCAN, async (c) => await respond(c, async () => {
+    const body = await readJsonBody(c, t)
+    // `pageId`/`newPage` are validated like save but do not change the scan: it does not depend on the binding.
+    const { sourcePath } = await readPageTarget(body)
+    const cover = optionalCover(body, t)
+    const uploader = optionalString(body, 'uploader', t)
+    const configName = optionalString(body, 'configName', t)
+    const configId = optionalString(body, 'configId', t)
+    // With the desktop app, save uploads with the app's current uploader, so the scan (and its cache hits) must too.
+    const uploaderOptions = getUploadAdapter?.() ? {} : { uploader, configName, configId }
+    return await ctx.cloud.page.scan(sourcePath, {
+      cover: cover ?? undefined,
+      forceUpload: optionalBoolean(body, 'forceUpload', t),
+      ...uploaderOptions
+    })
+  }))
+
+  // Scans the file, uploads its local media and saves the draft. Never publishes.
+  app.post(BuiltinRoutePath.PAGE_SAVE, async (c) => await respond(c, async () => {
+    const body = await readJsonBody(c, t)
+    const { sourcePath, pageId, newPage } = await readPageTarget(body)
     const adapter = getUploadAdapter?.()
     const options: IPageSaveOptions = {
       approvedFiles: approveReadyFiles,

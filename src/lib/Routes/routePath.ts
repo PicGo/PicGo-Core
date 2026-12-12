@@ -2,6 +2,7 @@ export enum BuiltinRoutePath {
   AUTH_CALLBACK = '/auth/callback',
   UPLOAD = '/upload',
   HEARTBEAT = '/heartbeat',
+  PAGE_SCAN = '/page/scan',
   PAGE_SAVE = '/page/save',
   PAGE_PUBLISH = '/page/publish',
   PAGE_WITHDRAW = '/page/withdraw',
