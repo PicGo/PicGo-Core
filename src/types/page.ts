@@ -449,6 +449,8 @@ export interface IPagePublicationResult {
 export interface IPageListQuery {
   limit?: number
   offset?: number
+  /** Case-insensitive substring of the page title. Trimmed; empty lists all pages. `total` and `pageLimit` still count every page. */
+  search?: string
 }
 
 export interface IPageListResult {

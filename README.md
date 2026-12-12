@@ -281,6 +281,7 @@ picgo cloud page withdraw ./post.md
 # Page state, preview/editor/public URLs and pending operations
 picgo cloud page status ./post.md
 picgo cloud page list
+picgo cloud page list --search notes --limit 20 --offset 0
 
 # Publish or withdraw a listed page by ID, without a local file
 picgo cloud page publish --page <id>
@@ -298,6 +299,7 @@ Found references: `![alt](path "title")` (also `<path with spaces>`), reference 
 - The file is bound to its page per PicGo Cloud account. `save` refuses to overwrite a draft that was edited elsewhere (use `--replace-cloud-draft` after reviewing it), and `publish` refuses a draft that changed elsewhere or a Markdown file that changed after the last save (`--ignore-local-changes` publishes the saved draft anyway). `--new-page` saves as a new page; `bind <md> --page <id>` connects a moved file to an existing page.
 - A publish or withdraw that fails without a definite answer (network error, 429, 5xx) is retried twice with the same request key. If it still fails, running the command again retries it, and `status --forget-pending <key>` drops it locally.
 - Saving a file whose draft is already in the cloud does not create a new draft version; the result has `unchanged: true`.
+- `list --search <keyword>` keeps only pages whose title contains the text, ignoring case. `total` and `pageLimit` still count all your pages; `hasMore` follows the filtered list. In code, pass `search` to `list({ limit, offset, search })`.
 
 #### Inspect current module config
 

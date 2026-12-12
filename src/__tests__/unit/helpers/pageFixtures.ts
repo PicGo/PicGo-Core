@@ -89,8 +89,10 @@ class FakeHub {
       return { success: true, data: this.detail(pageId) }
     }
     if (!id && input.method === 'GET') {
-      const items = Array.from(this.pages.keys()).map(pageId => this.summary(pageId))
-      return { success: true, data: { items, total: items.length, hasMore: false, pageLimit: this.pageLimit, limit: input.params?.limit, offset: input.params?.offset } }
+      const all = Array.from(this.pages.keys()).map(pageId => this.summary(pageId))
+      const q = typeof input.params?.q === 'string' ? input.params.q.toLowerCase() : ''
+      const items = all.filter(item => String(item.title).toLowerCase().includes(q))
+      return { success: true, data: { items, total: all.length, hasMore: false, pageLimit: this.pageLimit, limit: input.params?.limit, offset: input.params?.offset } }
     }
     const page = this.pages.get(id)
     if (!page) throw hubError(404, 'NOT_FOUND', 'Page not found')

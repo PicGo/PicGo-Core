@@ -396,10 +396,12 @@ const registerCloudPageCommand = (ctx: IPicGo, cloud: Command): void => {
     .description('list the pages of the current account')
     .option('--limit <limit>', 'number of pages to return (1-100)', '20')
     .option('--offset <offset>', 'number of pages to skip', '0')
-    .action(async (options: { limit?: string, offset?: string }) => {
+    .option('--search <keyword>', 'only pages whose title contains this text (case-insensitive)')
+    .action(async (options: { limit?: string, offset?: string, search?: string }) => {
       await runPageCommand(ctx, async () => await ctx.cloud.page.list({
         limit: parseInteger(options.limit),
-        offset: parseInteger(options.offset)
+        offset: parseInteger(options.offset),
+        search: options.search
       }))
     })
 }

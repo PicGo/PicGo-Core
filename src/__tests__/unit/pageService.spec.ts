@@ -1,6 +1,8 @@
 import { mkdtemp, readFile, rm, writeFile, mkdir, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import axios from 'axios'
+import type { AxiosRequestConfig } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PageError } from '../../lib/Cloud/services/page/errors'
 import { getLocalCopyPath } from '../../lib/Cloud/services/page/PageService'
@@ -22,6 +24,8 @@ let directory: string
 let baseDir: string
 let markdownPath: string
 let hub: FakeHub
+
+type IFakeListRequest = AxiosRequestConfig & { method: string, url: string, params?: Record<string, unknown> }
 
 const MARKDOWN = [
   '\uFEFF# Release notes',
@@ -543,6 +547,29 @@ describe('status, publish and withdraw', () => {
     expect(list.items[0]).toMatchObject({ id: saved.page.id, title: 'Release notes', status: PageStatus.Draft })
     expect(hub.calls.find(call => call.method === 'GET' && call.url === '/api/pages')?.params).toEqual({ limit: 5, offset: 0 })
     expect(await fake.page.get(saved.page.id)).toMatchObject({ id: saved.page.id, previewUrl: expect.any(String) })
+  })
+
+  it('sends a trimmed title search as q and omits it when empty', async () => {
+    const listCalls = (): IFakeListRequest[] => hub.request.mock.calls
+      .map(([input]) => input as IFakeListRequest)
+      .filter(input => input.method === 'GET' && new URL(input.url).pathname === '/api/pages')
+
+    const found = await fake.page.list({ search: '  RELEASE  ' })
+    expect(found).toMatchObject({ total: 1, items: [expect.objectContaining({ id: saved.page.id })] })
+    const missing = await fake.page.list({ search: 'a&b c/100%' })
+    expect(missing).toMatchObject({ total: 1, items: [] })
+    await fake.page.list({ search: '   ' })
+    await fake.page.list({ search: '' })
+
+    expect(listCalls().map(call => call.params)).toEqual([
+      { limit: 20, offset: 0, q: 'RELEASE' },
+      { limit: 20, offset: 0, q: 'a&b c/100%' },
+      { limit: 20, offset: 0 },
+      { limit: 20, offset: 0 }
+    ])
+    const url = new URL(axios.getUri(listCalls()[1]))
+    expect(url.search).toBe('?limit=20&offset=0&q=a%26b+c%2F100%25')
+    expect(url.searchParams.get('q')).toBe('a&b c/100%')
   })
 
   it('requires a binding', async () => {

@@ -542,7 +542,8 @@ class PageService implements ICloudPageManager {
     await this.requireAccess()
     const limit = query.limit ?? DEFAULT_LIST_LIMIT
     const offset = query.offset ?? 0
-    const raw = await this.api('GET', '', undefined, { limit, offset })
+    const search = query.search?.trim() ?? ''
+    const raw = await this.api('GET', '', undefined, { limit, offset, ...(search === '' ? {} : { q: search }) })
     const data = isRecord(raw) ? raw : {}
     const items = Array.isArray(data.items) ? data.items.map(parseSummary) : []
     return {
@@ -1119,7 +1120,7 @@ class PageService implements ICloudPageManager {
     }
   }
 
-  private async api (method: 'GET' | 'POST' | 'PUT', pathname: string, data?: unknown, params?: IStringKeyMap<number>): Promise<unknown> {
+  private async api (method: 'GET' | 'POST' | 'PUT', pathname: string, data?: unknown, params?: IStringKeyMap<number | string>): Promise<unknown> {
     try {
       const response = await this.client.request<IHubResponse<unknown>>({
         method,
