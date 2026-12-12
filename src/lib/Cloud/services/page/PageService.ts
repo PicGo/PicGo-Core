@@ -222,6 +222,19 @@ const digestDraft = (sourceType: PageSourceType, draft: IHubDraft): string => {
     : sha256(JSON.stringify([draft.title, draft.markdown, draft.coverUrl]))
 }
 
+/** Everything a save sends except the version; HTML content by its hash. */
+const digestSentDraft = (draft: IHubDraft): string => {
+  return sha256(JSON.stringify([draft.title, draft.coverUrl, draft.contentHash ?? draft.markdown]))
+}
+
+/** The server draft already equals the draft a save would send. */
+const isSameDraft = (sourceType: PageSourceType, draft: IHubDraft, server: IHubDraft): boolean => {
+  if (draft.coverUrl !== server.coverUrl || (draft.title ?? null) !== (server.title ?? null)) return false
+  return sourceType === PageSourceType.Html
+    ? draft.contentHash !== null && draft.contentHash === server.contentHash
+    : draft.markdown === server.markdown
+}
+
 /** `.html`/`.htm` files are HTML pages; every other file is Markdown. */
 const getSourceType = (filePath: string): PageSourceType => /\.html?$/i.test(filePath) ? PageSourceType.Html : PageSourceType.Markdown
 
@@ -376,11 +389,27 @@ class PageService implements ICloudPageManager {
         draft = { title: options.title?.trim() || scanned.scan.suggestedTitle, markdown: content, contentHash: null, coverUrl }
         body = { draftVersion: server.page.draftVersion, title: draft.title, markdown: draft.markdown, coverUrl: draft.coverUrl }
       }
+      // Nothing to save when the cloud draft already is what this save would send: the same draft as on the server,
+      // or the draft this file last sent, with no edits elsewhere since. The draft version is then not bumped.
+      const sentDraft = digestSentDraft(draft)
+      const unchanged = isSameDraft(sourceType, draft, server.draft)
+        || (server.page.draftVersion === binding.draftVersion && binding.sentDraft === sentDraft)
+      if (unchanged) {
+        binding.draftVersion = server.page.draftVersion
+        binding.acknowledgedDraft = digestDraft(sourceType, server.draft)
+        binding.sentDraft = sentDraft
+        binding.sourceHash = scanned.sourceHash
+        binding.sourceType = sourceType
+        await write(binding)
+        return { markdownPath: sourcePath, page: server.page, localCopyPath, coverUrl: server.draft.coverUrl, unchanged: true, ...outcome, warnings }
+      }
+
       binding.acknowledgedDraft = digestDraft(sourceType, draft)
       await write(binding)
       const saved = parseDetail(await this.api('PUT', `/${binding.pageId}/draft`, body))
       binding.draftVersion = saved.page.draftVersion
       binding.acknowledgedDraft = digestDraft(sourceType, saved.draft)
+      binding.sentDraft = sentDraft
       binding.sourceHash = scanned.sourceHash
       binding.sourceType = sourceType
       await write(binding)
@@ -390,6 +419,7 @@ class PageService implements ICloudPageManager {
         page: saved.page,
         localCopyPath,
         coverUrl: saved.draft.coverUrl,
+        unchanged: false,
         ...outcome,
         warnings
       }

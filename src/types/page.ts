@@ -375,6 +375,8 @@ export interface IPageInfo extends IPageSummary {
 export interface IPageSaveResult {
   markdownPath: string
   page: IPageInfo
+  /** The cloud draft already had this content, so nothing was saved and the draft version did not change. */
+  unchanged: boolean
   /** `<name>.picgo.md` written next to the Markdown, or `null`. */
   localCopyPath: string | null
   coverUrl: string | null

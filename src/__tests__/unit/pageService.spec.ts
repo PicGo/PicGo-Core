@@ -236,8 +236,8 @@ describe('save', () => {
     expect(fake.upload).toHaveBeenCalledTimes(3)
     expect(second.uploaded).toEqual([])
     expect(second.cached.map(file => file.url).sort()).toEqual(first.uploaded.map(file => file.url).sort())
-    // An unchanged draft still saves so the binding learns the latest version.
-    expect(second.page.draftVersion).toBe(2)
+    // An unchanged draft is not saved again, so its version stays.
+    expect(second).toMatchObject({ unchanged: true, page: { draftVersion: 1 } })
 
     await fake.page.save(markdownPath, { approvedFiles: approved, forceUpload: true })
     expect(fake.upload).toHaveBeenCalledTimes(6)
@@ -353,12 +353,14 @@ describe('save', () => {
   it('treats a save whose response was lost as its own, not as a conflict', async () => {
     const fake = setup()
     const saved = await fake.page.save(markdownPath, { approvedFiles: [] })
-    hub.failures.set(`PUT /api/pages/${saved.page.id}/draft`, new Error('socket hang up'))
-    // The request fails on the client after Hub stored nothing; simulate Hub storing it by saving the same draft.
+    await writeFile(markdownPath, '# Release notes\n\nMore')
+    // Hub stores the draft, but the response never arrives.
+    hub.lostResponses.add(`PUT /api/pages/${saved.page.id}/draft`)
     await expectPageError(fake.page.save(markdownPath, { approvedFiles: [] }), PageErrorCode.RequestFailed)
-    hub.pages.get(saved.page.id)!.draftVersion++
     const again = await fake.page.save(markdownPath, { approvedFiles: [] })
-    expect(again.page.draftVersion).toBe(3)
+    expect(again).toMatchObject({ unchanged: true, page: { draftVersion: 2 } })
+    expect(hub.pathCalls('PUT', '/draft')).toHaveLength(2)
+    expect((await fake.page.getStatus(markdownPath)).draftChanged).toBe(false)
   })
 
   it('creates pages idempotently and keeps the old binding when a new page hits the limit', async () => {

@@ -35,6 +35,8 @@ interface IPageBinding {
   draftVersion: number
   /** Digest of the draft this file last sent or accepted. A lost save response then does not look like a conflict. */
   acknowledgedDraft?: string
+  /** Digest of the title, cover and content this file last sent, to skip saving an unchanged draft. */
+  sentDraft?: string
   /** SHA-256 of the Markdown bytes at the last successful save. */
   sourceHash?: string
   pending?: IPageOperation

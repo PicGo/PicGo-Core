@@ -131,6 +131,17 @@ describe('HTML pages', () => {
     expect(result.page).toMatchObject({ sourceType: PageSourceType.Html, draftVersion: 1 })
   })
 
+  it('does not save an unchanged HTML draft again', async () => {
+    const approved = await approveAll()
+    const first = await fake.page.save(htmlPath, { approvedFiles: approved })
+    const second = await fake.page.save(htmlPath, { approvedFiles: approved })
+    expect(first.unchanged).toBe(false)
+    expect(second).toMatchObject({ unchanged: true, page: { draftVersion: 1, sourceType: PageSourceType.Html } })
+    expect(hub.pathCalls('PUT', '/draft')).toHaveLength(1)
+    // A new title is a change.
+    expect((await fake.page.save(htmlPath, { approvedFiles: approved, title: 'New' })).page.draftVersion).toBe(2)
+  })
+
   it('sends a given title and cover', async () => {
     await fake.page.save(htmlPath, { approvedFiles: await approveAll(), title: ' Custom ', cover: 'https://cdn.test/c.png' })
     expect(lastPut()).toMatchObject({ title: 'Custom', coverUrl: 'https://cdn.test/c.png' })
@@ -146,10 +157,12 @@ describe('HTML pages', () => {
   it('uses the content hash to recognise a lost save response', async () => {
     const approved = await approveAll()
     const saved = await fake.page.save(htmlPath, { approvedFiles: approved })
-    hub.failures.set(`PUT /api/pages/${saved.page.id}/draft`, new Error('socket hang up'))
+    await writeFile(path.join(directory, 'js', 'x.js'), 'export const x = 3')
+    hub.lostResponses.add(`PUT /api/pages/${saved.page.id}/draft`)
     await expectPageError(fake.page.save(htmlPath, { approvedFiles: approved }), PageErrorCode.RequestFailed)
-    hub.pages.get(saved.page.id)!.draftVersion++
-    expect((await fake.page.save(htmlPath, { approvedFiles: approved })).page.draftVersion).toBe(3)
+    const again = await fake.page.save(htmlPath, { approvedFiles: approved })
+    expect(again).toMatchObject({ unchanged: true, page: { draftVersion: 2 } })
+    expect(hub.pathCalls('PUT', '/draft')).toHaveLength(2)
     expect(createHash('sha256').update(String(lastPut().html)).digest('hex')).toHaveLength(64)
   })
 
@@ -174,6 +187,7 @@ describe('HTML pages', () => {
 
     await writeFile(path.join(directory, 'css', 'site.css'), 'body {}')
     const saved = await fake.page.save(htmlPath, { approvedFiles: [] })
+    await writeFile(path.join(directory, 'css', 'site.css'), 'body { margin: 0 }')
     hub.failures.set(`PUT /api/pages/${saved.page.id}/draft`, hubError(413, 'PAGE_HTML_SIZE'))
     await expectPageError(fake.page.save(htmlPath, { approvedFiles: [] }), PageErrorCode.HtmlTooLarge)
   })

@@ -38,9 +38,21 @@ class FakeHub {
   pageLimit = 100
   /** Throw this once for the next request whose `method path` matches. */
   failures = new Map<string, unknown>()
+  /** Apply the next matching request, then fail it as if the response was lost. */
+  lostResponses = new Set<string>()
   operations = new Map<string, unknown>()
 
   readonly request = vi.fn(async (input: IFakeRequest): Promise<unknown> => {
+    const result = await this.handle(input)
+    const key = `${input.method} ${new URL(input.url).pathname}`
+    if (this.lostResponses.has(key)) {
+      this.lostResponses.delete(key)
+      throw new Error('socket hang up')
+    }
+    return result
+  })
+
+  private async handle (input: IFakeRequest): Promise<unknown> {
     const url = new URL(input.url)
     const pathname = url.pathname
     this.calls.push({ ...input, url: pathname })
@@ -107,7 +119,7 @@ class FakeHub {
       return { success: true, data: result }
     }
     throw new Error(`Unexpected request ${input.method} ${pathname}`)
-  })
+  }
 
   /** Simulates an edit in the Portal. */
   editElsewhere (id: string, markdown: string): void {
