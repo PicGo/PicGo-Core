@@ -1,3 +1,12 @@
+## :tada: 3.3.1 (2026-12-12)
+
+
+### :sparkles: Features
+
+* **cloud:** publish and withdraw pages by ID and upload page media through the GUI ([#216](https://github.com/PicGo/PicGo-Core/issues/216)) ([42860d1](https://github.com/PicGo/PicGo-Core/commit/42860d1))
+
+
+
 # :tada: 3.3.0 (2026-12-12)
 
 
