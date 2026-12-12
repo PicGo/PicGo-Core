@@ -26,6 +26,9 @@ Always ask questions before create proposal files if unsure about anything in th
 - If dependencies change, do not only edit `package.json`; run `pnpm install` to ensure deps + lockfile are consistent. Only run this when the user explicitly asks/coordinates it.
 - In non-TTY environments, `pnpm install` may fail with `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`; use `CI=true pnpm install`. Only run this when the user explicitly asks/coordinates it.
 
+## OpenSpec Files
+- `openspec/` is gitignored on purpose: proposals and specs are local working notes, not repository content. Never commit them (no `git add -f openspec/...`); put the design decisions reviewers need in the PR description instead.
+
 ## Code Conventions
 - **Exports**: do not use `export default` for new/modified modules. Prefer named exports (e.g. `export { ServerManager }`) and named imports (e.g. `import { ServerManager } from '...'`).
 - Keep TypeScript types explicit; avoid ad-hoc `any` when possible. Interface names do not require an `I` prefix.
