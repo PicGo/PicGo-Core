@@ -56,7 +56,7 @@ export const ZH_TW: ILocales = {
   CLOUD_COMMAND_LOGIN_REQUIRED: '請先登入 PicGo Cloud。',
   CLOUD_COMMAND_LOGIN_HINT: '請先執行 `picgo login`（或 `picgo cloud login`）後再重試。',
   CLOUD_PAGE_ERROR_LOGIN_REQUIRED: '請先登入 PicGo Cloud。執行 `picgo login` 後再重試。',
-  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: '目前帳號暫時無法使用 PicGo Cloud 頁面功能。',
+  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: '目前的 PicGo Cloud 伺服器已關閉 PicGo Pages。',
   CLOUD_PAGE_ERROR_SOURCE_UNREADABLE: '無法以 UTF-8 文字讀取 Markdown 檔案：${path}',
   CLOUD_PAGE_ERROR_SOURCE_TOO_LARGE: 'Markdown 超過了頁面大小上限：${path}',
   CLOUD_PAGE_ERROR_COVER_NOT_FOUND: '找不到封面檔案：${path}',

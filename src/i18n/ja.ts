@@ -56,7 +56,7 @@ export const JA: ILocales = {
   CLOUD_COMMAND_LOGIN_REQUIRED: '先にPicGo Cloudにログインしてください。',
   CLOUD_COMMAND_LOGIN_HINT: '`picgo login`（または`picgo cloud login`）を実行してからリトライしてください。',
   CLOUD_PAGE_ERROR_LOGIN_REQUIRED: 'まず PicGo Cloud にログインしてください。`picgo login` を実行してから再試行してください。',
-  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: 'このアカウントではまだ PicGo Cloud ページを利用できません。',
+  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: 'この PicGo Cloud サーバーでは PicGo Pages が無効になっています。',
   CLOUD_PAGE_ERROR_SOURCE_UNREADABLE: 'Markdown ファイルを UTF-8 テキストとして読み込めませんでした：${path}',
   CLOUD_PAGE_ERROR_SOURCE_TOO_LARGE: 'Markdown がページサイズの上限を超えています：${path}',
   CLOUD_PAGE_ERROR_COVER_NOT_FOUND: 'カバーファイルが見つかりません：${path}',

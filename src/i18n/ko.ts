@@ -56,7 +56,7 @@ export const KO: ILocales = {
   CLOUD_COMMAND_LOGIN_REQUIRED: '먼저 PicGo Cloud에 로그인해 주세요.',
   CLOUD_COMMAND_LOGIN_HINT: '`picgo login`(또는 `picgo cloud login`)을 실행한 후 다시 시도해 주세요.',
   CLOUD_PAGE_ERROR_LOGIN_REQUIRED: '먼저 PicGo Cloud에 로그인해 주세요. `picgo login`을 실행한 후 다시 시도해 주세요.',
-  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: '이 계정에서는 아직 PicGo Cloud 페이지를 사용할 수 없습니다.',
+  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: '이 PicGo Cloud 서버에서는 PicGo Pages가 꺼져 있습니다.',
   CLOUD_PAGE_ERROR_SOURCE_UNREADABLE: 'Markdown 파일을 UTF-8 텍스트로 읽을 수 없습니다: ${path}',
   CLOUD_PAGE_ERROR_SOURCE_TOO_LARGE: 'Markdown이 페이지 크기 제한을 초과했습니다: ${path}',
   CLOUD_PAGE_ERROR_COVER_NOT_FOUND: '커버 파일을 찾을 수 없습니다: ${path}',

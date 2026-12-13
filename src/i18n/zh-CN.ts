@@ -54,7 +54,7 @@ export const ZH_CN = {
   CLOUD_COMMAND_LOGIN_REQUIRED: '请先登录 PicGo Cloud。',
   CLOUD_COMMAND_LOGIN_HINT: '请先执行 `picgo login`（或 `picgo cloud login`）后再重试。',
   CLOUD_PAGE_ERROR_LOGIN_REQUIRED: '请先登录 PicGo Cloud。执行 `picgo login` 后再重试。',
-  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: '当前账号暂时无法使用 PicGo Cloud 页面功能。',
+  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: '当前 PicGo Cloud 服务器已关闭 PicGo Pages。',
   CLOUD_PAGE_ERROR_SOURCE_UNREADABLE: '无法以 UTF-8 文本读取 Markdown 文件：${path}',
   CLOUD_PAGE_ERROR_SOURCE_TOO_LARGE: 'Markdown 超过了页面大小上限：${path}',
   CLOUD_PAGE_ERROR_COVER_NOT_FOUND: '找不到封面文件：${path}',

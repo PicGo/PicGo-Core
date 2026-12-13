@@ -56,7 +56,7 @@ export const AR: ILocales = {
   CLOUD_COMMAND_LOGIN_REQUIRED: 'يُرجى تسجيل الدخول إلى PicGo Cloud أولًا.',
   CLOUD_COMMAND_LOGIN_HINT: 'نفّذ الأمر `picgo login` (أو `picgo cloud login`) ثم أعد المحاولة.',
   CLOUD_PAGE_ERROR_LOGIN_REQUIRED: 'يُرجى تسجيل الدخول إلى PicGo Cloud أولًا. نفّذ `picgo login` ثم أعد المحاولة.',
-  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: 'صفحات PicGo Cloud غير متاحة لهذا الحساب بعد.',
+  CLOUD_PAGE_ERROR_AUTHORING_DISABLED: 'تم إيقاف PicGo Pages على خادم PicGo Cloud هذا.',
   CLOUD_PAGE_ERROR_SOURCE_UNREADABLE: 'تعذّرت قراءة ملف Markdown كنص UTF-8: ${path}',
   CLOUD_PAGE_ERROR_SOURCE_TOO_LARGE: 'حجم Markdown يتجاوز الحد الأقصى للصفحة: ${path}',
   CLOUD_PAGE_ERROR_COVER_NOT_FOUND: 'تعذّر العثور على ملف الغلاف: ${path}',
