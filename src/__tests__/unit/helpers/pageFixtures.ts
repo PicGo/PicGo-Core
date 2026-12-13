@@ -76,7 +76,7 @@ class FakeHub {
       return { success: true, pageAuthoringEnabled: this.pageAuthoringEnabled, user: { id: this.userId } }
     }
     if (!pathname.startsWith('/api/pages')) throw new Error(`Unexpected request ${input.method} ${pathname}`)
-    if (this.forbidPages) throw hubError(403, 'FORBIDDEN', 'Pages are not available for this account')
+    if (this.forbidPages) throw hubError(403, 'FORBIDDEN', 'Pages are turned off on this server')
     const [, , , id, action] = pathname.split('/')
 
     if (!id && input.method === 'POST') {
