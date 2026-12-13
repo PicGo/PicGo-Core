@@ -288,7 +288,7 @@ The `--format json` output is a single line, e.g.:
 
 #### Publish Markdown as a PicGo Cloud Page
 
-> Pages are in limited preview. Accounts without access get the `PAGE_AUTHORING_DISABLED` error.
+Pages are available to every PicGo Cloud account. `PAGE_AUTHORING_DISABLED` means the PicGo Cloud server has Pages turned off.
 
 `picgo cloud page save` scans a local Markdown file for the local files it references, uploads them with your current uploader (the same pipeline as `picgo upload`, so plugins and transformers apply), replaces the references with the returned URLs and saves the result as a private page draft. The original file is never modified.
 
@@ -318,6 +318,7 @@ picgo cloud page withdraw --page <id>
 Found references: `![alt](path "title")` (also `<path with spaces>`), reference images `![alt][ref]` with `[ref]: path`, links to audio or video files, standalone or inside a sentence (`[clip](./clip.mp4)`; Pages shows a standalone link as a player and an inline one as a normal link), and the `src` of HTML `<img>`, `<video>`, `<audio>` and `<source>` tags. Code blocks, inline code, HTML comments and front matter are skipped. Paths are resolved relative to the Markdown file; absolute paths, Windows paths and `file://` URLs also work, and `%20`-style encoding is decoded. Only image, video and audio files are uploaded. Missing files and files you did not approve keep their local path, and so do files whose upload failed: the page is still saved and the failures are listed (exit code 1).
 
 - Results are JSON on stdout. The file list, prompts and progress go to stderr. Errors print `{"error":{"code","message","details"}}` on stderr with exit code 1.
+- The Markdown source can be up to 1 MiB of UTF-8 on the Free plan and 2 MiB on paid plans (`PAGE_SOURCE_TOO_LARGE`). Local media is uploaded and linked by URL, so it does not count. See [Pages limits](https://docs.picgo.app/cloud/pages#limits).
 - `save` and `publish` ask for confirmation. Pass `--yes` to skip it; without a terminal, `--yes` is required.
 - `--cover <file-or-url>` takes a URL or a file path relative to the current directory; a local cover is uploaded like the other files. `--no-cover` removes it.
 - Without `--title` / `--cover`, a save keeps the page's current title and cover, so only the content decides whether it is a change. A new page takes them from the document: the first level-1 heading (or the file name) of Markdown, the `<title>` and `og:image` of HTML. A heading or `<title>` changed later does not rename an existing page; pass `--title` for that.
@@ -489,7 +490,7 @@ picgo cloud page publish ./site/index.html
 - **Not resolved.** Paths built at runtime (`'img/' + name`, `` `${dir}/a.png` ``, `import(expr)`) cannot be resolved and are reported as `DYNAMIC_PATH` warnings with file and line. Missing local stylesheets and scripts are reported as `INLINE_FAILED`.
 - **Not scanned.** `<template>` and `<noscript>` contents are scanned like the rest of the page. Comments, `<textarea>`, `<title>` and non-JavaScript scripts (for example `application/ld+json`) are not scanned, and neither are `<a href>`, `<object>`, `<embed>`, `<track>` and `<iframe>`.
 - **Title and cover.** A new page takes them from `<title>` and `og:image`. Later saves without `--title`/`--cover` keep the page's current ones. `--no-cover` removes the cover even when the page declares `og:image`.
-- **Size limit.** The result must stay under 20 MiB of UTF-8 (`PAGE_HTML_TOO_LARGE`).
+- **Size limit.** The result can be up to your plan's per-file limit, at most 20 MiB of UTF-8: 10 MiB on the Free plan and 20 MiB on paid plans (`PAGE_HTML_TOO_LARGE`). See [Pages limits](https://docs.picgo.app/cloud/pages#limits).
 - **Source type.** A page keeps its source type. Saving an HTML file into a Markdown page (or the other way round) fails with `PAGE_SOURCE_TYPE_MISMATCH`; use `--new-page`.
 
 #### Cloud Page API
